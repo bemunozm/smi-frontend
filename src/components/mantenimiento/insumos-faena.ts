@@ -7,6 +7,21 @@ import { UNIT_SYMBOLS, quantityAt, type InventoryItem } from '../../types/invent
 import type { OpcionSelector } from '../terreno/ui';
 
 /**
+ * Lo que el mantenedor lee de cada insumo bajo el código (pedido del cliente,
+ * 01/12/2026): el nombre, el n° de parte del filtro y la descripción (ahí suele
+ * ir el nombre comercial del lubricante). El selector busca también en este
+ * texto, así que se puede encontrar un filtro tecleando su n° de parte.
+ */
+export function detalleInsumo(item: Pick<InventoryItem, 'name' | 'partNumber' | 'description'>): string {
+  const partes = [item.name];
+  const nParte = item.partNumber?.trim();
+  if (nParte) partes.push(`N° parte ${nParte}`);
+  const descripcion = item.description?.trim();
+  if (descripcion && descripcion.toLowerCase() !== item.name.trim().toLowerCase()) partes.push(descripcion);
+  return partes.join(' · ');
+}
+
+/**
  * La bodega del taller (SIEMPRE la de faena) y las opciones del selector de
  * insumos: la distinción de Inventario como grupos Suministros/Repuestos, la
  * existencia en Faena como aviso y "sin stock" deshabilitado con su motivo.
@@ -33,7 +48,7 @@ export function useInsumosFaena(): {
       return {
         valor: item.id,
         titulo: item.sku,
-        detalle: item.name,
+        detalle: detalleInsumo(item),
         grupo,
         ...(sinStock
           ? { motivo: 'Sin stock en Faena' }
