@@ -466,6 +466,19 @@ describe('FinishTaskModal', () => {
       expect((mutateMock.mock.calls[0][0] as { lecturaMantencion?: number }).lecturaMantencion).toBe(264582);
     });
 
+    it('una preventiva hecha a mano en la bitácora (PREVENTIVO, sin hito ni tareas) la pide y la envía', async () => {
+      // El backend la cuenta como la próxima mantención de la pizarra: la
+      // lectura es la misma que en una orden de la pauta.
+      openModal({ ...ORDEN, titulo: 'MANTENCION PREVENTIVA', origen: 'PREVENTIVO' });
+      fillDetalle();
+      fireEvent.change(screen.getByLabelText(LECTURA_H), { target: { value: '1240' } });
+      elegirComoQueda();
+      submitForm();
+
+      await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(1));
+      expect((mutateMock.mock.calls[0][0] as { lecturaMantencion?: number }).lecturaMantencion).toBe(1240);
+    });
+
     it('una correctiva no la pide ni la envía', async () => {
       openModal(CORRECTIVA);
       expect(screen.queryByLabelText(LECTURA_H)).toBeNull();
