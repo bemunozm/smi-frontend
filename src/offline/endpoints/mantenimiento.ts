@@ -65,7 +65,12 @@ export interface MantenimientoEndpointMap {
    * `lecturaMantencion` (idem): la lectura de la mantención de una OT preventiva. */
   'orden.update': {
     params: { id: string };
-    body: Partial<OrdenFields> & { equipmentStatus?: EquipmentStatus; lecturaMantencion?: number };
+    body: Partial<OrdenFields> & {
+      equipmentStatus?: EquipmentStatus;
+      lecturaMantencion?: number;
+      /** PREVENTIVA manual declarada como la mantención de la pauta. */
+      isScheduledService?: boolean;
+    };
     result: OrdenTrabajo;
   };
   /** Marcar/desmarcar una tarea (`PATCH`, last-write-wins: sin precondición).

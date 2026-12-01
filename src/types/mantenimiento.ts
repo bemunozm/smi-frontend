@@ -255,6 +255,10 @@ export type FinalizarOrdenInput = CreateIntervencionInput & {
   equipmentStatus?: EquipmentStatus;
   /** Solo OT PREVENTIVA: la lectura al momento de la mantención. */
   lecturaMantencion?: number;
+  /** PREVENTIVA hecha a mano que el mantenedor declara como la mantención de
+   * la pauta: solo así el backend la cuenta como la próxima (ver
+   * `preguntaSiEsPauta`). */
+  isScheduledService?: boolean;
   /** Las fotos del cierre (hasta 10), ya subidas: las pone el replay de la
    * cola (`fotoKeys.<i>`), nunca el formulario. */
   fotoKeys?: string[];
