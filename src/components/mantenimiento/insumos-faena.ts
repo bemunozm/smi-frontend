@@ -7,18 +7,22 @@ import { UNIT_SYMBOLS, quantityAt, type InventoryItem } from '../../types/invent
 import type { OpcionSelector } from '../terreno/ui';
 
 /**
- * Lo que el mantenedor lee de cada insumo bajo el código (pedido del cliente,
- * 01/12/2026): el nombre, el n° de parte del filtro y la descripción (ahí suele
- * ir el nombre comercial del lubricante). El selector busca también en este
- * texto, así que se puede encontrar un filtro tecleando su n° de parte.
+ * Cómo se ve cada insumo en el selector del mantenedor (pedido del cliente,
+ * 01/12/2026). Si el ítem tiene n° de parte (filtros), ESE es lo que destaca:
+ * va como título y el código interno pasa al detalle. Sin n° de parte, el
+ * título sigue siendo el código. El detalle lleva además el nombre y la
+ * descripción (ahí suele ir el nombre comercial del lubricante). El selector
+ * busca en título y detalle, así que todo esto también se puede teclear.
  */
-export function detalleInsumo(item: Pick<InventoryItem, 'name' | 'partNumber' | 'description'>): string {
-  const partes = [item.name];
+export function presentacionInsumo(
+  item: Pick<InventoryItem, 'sku' | 'name' | 'partNumber' | 'description'>,
+): { titulo: string; detalle: string } {
   const nParte = item.partNumber?.trim();
-  if (nParte) partes.push(`N° parte ${nParte}`);
+  const partes = [item.name];
+  if (nParte) partes.push(item.sku);
   const descripcion = item.description?.trim();
   if (descripcion && descripcion.toLowerCase() !== item.name.trim().toLowerCase()) partes.push(descripcion);
-  return partes.join(' · ');
+  return { titulo: nParte || item.sku, detalle: partes.join(' · ') };
 }
 
 /**
@@ -47,8 +51,7 @@ export function useInsumosFaena(): {
       const sinStock = stock !== null && stock <= 0;
       return {
         valor: item.id,
-        titulo: item.sku,
-        detalle: detalleInsumo(item),
+        ...presentacionInsumo(item),
         grupo,
         ...(sinStock
           ? { motivo: 'Sin stock en Faena' }
