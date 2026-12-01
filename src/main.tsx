@@ -5,12 +5,15 @@ import { RouterProvider } from 'react-router-dom';
 import './index.css';
 import type { NavigationSource } from './components/pwa/ReloadPrompt';
 import { AppProviders } from './context/AppProviders';
+import { disableBrowserAutofill } from './lib/disable-autofill';
 import { startSignOutRevocation } from './lib/server-signout';
 import { instalarReboteAtras } from './pwa/back-trap';
 import { capturarInvitacionInstalar } from './pwa/install-prompt';
 import { router } from './routes';
 
 startSignOutRevocation();
+// Sin sugerencias del navegador en los campos de la app (ver `lib/disable-autofill.ts`).
+disableBrowserAutofill();
 // Antes de montar React: Chrome puede avisar muy temprano que la app es
 // instalable y ese aviso no se repite (ver `pwa/install-prompt.ts`).
 capturarInvitacionInstalar();
