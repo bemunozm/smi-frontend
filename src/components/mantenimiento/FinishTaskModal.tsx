@@ -30,6 +30,8 @@ import {
   avisoLecturaMayor,
   leerLecturaMantencion,
   parseLecturaMantencion,
+  preguntaSiEsPauta,
+  PREGUNTA_MANTENCION_PAUTA,
   type EquipmentRef,
 } from './workshop';
 import { useInsumosFaena } from './insumos-faena';
@@ -48,10 +50,14 @@ function sinHorometro(values: CreateIntervencionInput): CreateIntervencionInput 
  * atómica (`useFinishTask`, por la cola): si algo se rechaza, no queda nada a
  * medias. La bodega es SIEMPRE la de faena — no hay opción de cambiarla.
  *
- * En una OT PREVENTIVA el horómetro de cierre pasa a ser la lectura al momento
- * de la mantención: obligatoria, prellenada con la lectura actual del equipo,
- * y viaja también como `lecturaMantencion` (desde ahí el backend cuenta el
- * próximo cambio). Un solo campo — dos pedirían el mismo número dos veces.
+ * En una OT PREVENTIVA que cuenta como mantención el horómetro de cierre pasa
+ * a ser la lectura al momento de la mantención: obligatoria, prellenada con la
+ * lectura actual del equipo, y viaja también como `lecturaMantencion` (desde
+ * ahí el backend cuenta el próximo cambio). Un solo campo — dos pedirían el
+ * mismo número dos veces. Cuentan siempre las de la pauta y las del servicio
+ * del liviano; una PREVENTIVA hecha a mano solo si el mantenedor responde «Sí»
+ * a «¿Es la mantención de pauta?» (viaja `isScheduledService`). Con «No» (un
+ * chequeo) se cierra como cualquier otra operación, sin lectura.
  * En km se lee como entero («264.582» = 264582 km); en horas, como decimal.
  */
 export function FinishTaskModal({
@@ -77,7 +83,13 @@ export function FinishTaskModal({
   // cargado y la declaración no puede desaparecer en silencio.
   const [equipoFinal, setEquipoFinal] = useState<EquipmentStatus | ''>('');
   const [errorEquipoFinal, setErrorEquipoFinal] = useState<string | null>(null);
-  const esPreventiva = orden.tipo === 'PREVENTIVA';
+  // ¿Es la mantención de pauta? Solo en una PREVENTIVA hecha a mano; parte
+  // en «No»: un chequeo no puede mover la pizarra por un default descuidado.
+  const pregunta = preguntaSiEsPauta(orden);
+  const [esPauta, setEsPauta] = useState<'SI' | 'NO'>('NO');
+  // La lectura de la mantención: siempre en las de la pauta y del liviano; en
+  // una manual, solo si es la mantención de pauta.
+  const esPreventiva = orden.tipo === 'PREVENTIVA' && (!pregunta || esPauta === 'SI');
   const campoLectura = lecturaMantencion(orden.equipoId, equipment);
   // Fuera de una preventiva el campo es el horómetro de cierre: siempre en horas.
   const unidadCampo = esPreventiva ? campoLectura.unidad : 'h';
@@ -149,11 +161,13 @@ export function FinishTaskModal({
         fotos,
         equipmentStatus: equipoFinal,
         ...(lectura != null ? { lecturaMantencion: lectura } : {}),
+        ...(pregunta && esPauta === 'SI' ? { isScheduledService: true } : {}),
       },
       {
         onSuccess: () => {
           reset();
           setHorometroTexto('');
+          setEsPauta('NO');
           setFotos([]);
           setEquipoFinal('');
           setErrorEquipoFinal(null);
@@ -296,6 +310,33 @@ export function FinishTaskModal({
                 ))}
               </>
             )}
+
+            {pregunta ? (
+              <div className="flex flex-col gap-1.5">
+                <Label requerido>{PREGUNTA_MANTENCION_PAUTA}</Label>
+                <Campo hint="Con «Sí» cuenta como la próxima mantención de la pizarra y se pide la lectura. Un chequeo es «No».">
+                  <Segmentado<'SI' | 'NO'>
+                    etiqueta={PREGUNTA_MANTENCION_PAUTA}
+                    opciones={[
+                      { valor: 'NO', label: 'No' },
+                      { valor: 'SI', label: 'Sí' },
+                    ]}
+                    valor={esPauta}
+                    onChange={(valor) => {
+                      setEsPauta(valor);
+                      // La lectura cambia de sentido (y de unidad): se parte de
+                      // nuevo — con «Sí», desde la lectura actual del equipo.
+                      const texto = valor === 'SI' ? campoLectura.inicial : '';
+                      setHorometroTexto(texto);
+                      setValue(
+                        'horometro',
+                        valor === 'SI' ? (parseLecturaMantencion(texto, campoLectura.unidad) ?? undefined) : undefined,
+                      );
+                    }}
+                  />
+                </Campo>
+              </div>
+            ) : null}
 
             <Controller
               control={control}

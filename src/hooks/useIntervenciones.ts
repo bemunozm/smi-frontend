@@ -44,6 +44,7 @@ export function useFinishTask() {
       fotos,
       equipmentStatus,
       lecturaMantencion,
+      isScheduledService,
     }: {
       orden: OrdenTrabajo;
       intervencion: CreateIntervencionInput;
@@ -58,6 +59,9 @@ export function useFinishTask() {
       /** Solo OT PREVENTIVA: la lectura al momento de la mantención (desde ahí
        * se cuenta el próximo cambio). */
       lecturaMantencion?: number;
+      /** PREVENTIVA hecha a mano que el mantenedor declaró como la mantención
+       * de la pauta: solo así cuenta como la próxima en la pizarra. */
+      isScheduledService?: boolean;
     }) =>
       writeQueued('orden.finalizar', {
         params: { id: orden.id },
@@ -66,6 +70,7 @@ export function useFinishTask() {
           id: generateUuid(),
           ...(equipmentStatus ? { equipmentStatus } : {}),
           ...(lecturaMantencion != null ? { lecturaMantencion } : {}),
+          ...(isScheduledService ? { isScheduledService: true } : {}),
         },
         ...(fotos && fotos.length > 0 ? { files: fotos.map((file, i) => ({ field: `fotoKeys.${i}`, file })) } : {}),
       }),

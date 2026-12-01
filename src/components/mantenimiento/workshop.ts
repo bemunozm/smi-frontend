@@ -281,6 +281,24 @@ export function registrableComoHecha(orden: Pick<OrdenTrabajo, 'pautaCycle' | 'o
 }
 
 /**
+ * Si al finalizar hay que preguntar «¿Es la mantención de pauta?»: una
+ * PREVENTIVA hecha a mano (sin hito de la pauta ni servicio de liviano). El
+ * taller también crea chequeos como PREVENTIVA («Chequeo general»): solo si el
+ * mantenedor dice que sí, el backend la cuenta como la próxima mantención
+ * (`isScheduledService`) y se le pide la lectura. Las de la pauta (también
+ * las anteriores con «Pauta: …») y las del servicio del liviano cuentan
+ * siempre: a esas no se les pregunta.
+ */
+export function preguntaSiEsPauta(orden: Pick<OrdenTrabajo, 'pautaCycle' | 'origenDetalle' | 'tipo'>): boolean {
+  if (orden.tipo !== 'PREVENTIVA' || orden.pautaCycle != null) return false;
+  const detalle = orden.origenDetalle ?? '';
+  return !detalle.startsWith('Pauta: ') && !detalle.startsWith('Livianos: ');
+}
+
+/** El texto de la pregunta (igual en el taller y en el panel). */
+export const PREGUNTA_MANTENCION_PAUTA = '¿Es la mantención de pauta (cambio de aceite y filtros)?';
+
+/**
  * Las fotos de una intervención, en orden. `fotoUrls` es la lista completa;
  * si viene vacía o falta (backend viejo, o una respuesta guardada en el caché
  * antes del cambio) se cae a `fotoUrl`, la única foto que existía antes.

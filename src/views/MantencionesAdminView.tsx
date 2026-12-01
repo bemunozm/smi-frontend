@@ -28,6 +28,8 @@ import {
   fotosIntervencion,
   lecturaMantencion,
   leerLecturaMantencion,
+  preguntaSiEsPauta,
+  PREGUNTA_MANTENCION_PAUTA,
   type EquipmentRef,
 } from '../components/mantenimiento/workshop';
 import { FotosField } from '../components/terreno/FotosField';
@@ -323,10 +325,13 @@ function DetalleMantencionModal({
  * intervención SIN insumos —el stock lo descuenta el taller— y pasa la orden a
  * COMPLETADA con el estado en que queda el equipo, obligatorio igual que en
  * «Finalizar tarea» (`useFinishTask`: una sola escritura atómica por la cola).
- * Si es PREVENTIVA pide además la lectura al momento de la mantención
- * (prellenada con la actual del equipo; si la supera, solo se avisa): desde ahí el
- * backend cuenta el próximo cambio. En km la lectura es entera y el punto es de
- * miles («264.582» = 264582 km); en horas, decimal.
+ * Si es PREVENTIVA de la pauta o del servicio del liviano pide además la lectura
+ * al momento de la mantención (prellenada con la actual del equipo; si la supera,
+ * solo se avisa): desde ahí el backend cuenta el próximo cambio. En km la lectura
+ * es entera y el punto es de miles («264.582» = 264582 km); en horas, decimal.
+ * Una PREVENTIVA hecha a mano pregunta antes «¿Es la mantención de pauta?»
+ * (parte en «No»): solo con «Sí» pide la lectura y la cuenta como la próxima
+ * (`isScheduledService`); un chequeo se cierra sin lectura.
  */
 function FinalizarMantencionModal({
   orden,
@@ -342,7 +347,9 @@ function FinalizarMantencionModal({
   const [equipoFinal, setEquipoFinal] = useState<EquipmentStatus | ''>('');
   // Opcionales, hasta 10 — el mismo campo que «Finalizar tarea» del taller.
   const [fotos, setFotos] = useState<File[]>([]);
-  const esPreventiva = orden.tipo === 'PREVENTIVA';
+  const pregunta = preguntaSiEsPauta(orden);
+  const [esPauta, setEsPauta] = useState(false);
+  const esPreventiva = orden.tipo === 'PREVENTIVA' && (!pregunta || esPauta);
   const campoLectura = lecturaMantencion(orden.equipoId, equipos);
   // El texto tal cual se escribe, leído según la unidad: en km, entero con
   // separador de miles; en horas, decimal. `''` si la lectura actual del
@@ -370,6 +377,7 @@ function FinalizarMantencionModal({
         intervencion: { tipo: orden.tipo, detalle: detalle.trim() },
         equipmentStatus: equipoFinal,
         ...(esPreventiva && 'valor' in lecturaLeida ? { lecturaMantencion: lecturaLeida.valor } : {}),
+        ...(pregunta && esPauta ? { isScheduledService: true } : {}),
         fotos,
       },
       { onSuccess: onClose },
@@ -399,6 +407,30 @@ function FinalizarMantencionModal({
                 <Label>Qué se hizo</Label>
                 <TextArea placeholder="Lo que el taller realizó…" rows={3} />
               </TextField>
+              {pregunta ? (
+                <div className="flex flex-col gap-2">
+                  <span className="text-sm font-medium text-foreground">{PREGUNTA_MANTENCION_PAUTA}</span>
+                  <div aria-label={PREGUNTA_MANTENCION_PAUTA} className="flex flex-wrap gap-2" role="group">
+                    {[
+                      { valor: false, label: 'No' },
+                      { valor: true, label: 'Sí' },
+                    ].map((opcion) => (
+                      <Button
+                        aria-pressed={esPauta === opcion.valor}
+                        key={opcion.label}
+                        onPress={() => setEsPauta(opcion.valor)}
+                        size="sm"
+                        variant={esPauta === opcion.valor ? 'primary' : 'tertiary'}
+                      >
+                        {opcion.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Con «Sí» cuenta como la próxima mantención de la pizarra. Un chequeo es «No».
+                  </p>
+                </div>
+              ) : null}
               {esPreventiva ? (
                 <div className="flex flex-col gap-1">
                   <TextField

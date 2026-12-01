@@ -104,6 +104,41 @@ describe('useFinishTask', () => {
     });
   });
 
+  it('una preventiva manual declarada como de pauta lleva isScheduledService en el body encolado', async () => {
+    submitWriteMock.mockResolvedValueOnce(enviado(RESULTADO));
+
+    const { result } = renderHook(() => useFinishTask(), { wrapper });
+    result.current.mutate({
+      orden: ORDEN,
+      intervencion: INTERVENCION_INPUT,
+      equipmentStatus: 'OPERATIONAL',
+      lecturaMantencion: 1240,
+      isScheduledService: true,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(submitWriteMock.mock.calls[0][1]).toEqual({
+      params: { id: 'ot-1' },
+      body: {
+        ...INTERVENCION_INPUT,
+        id: expect.stringMatching(UUID),
+        equipmentStatus: 'OPERATIONAL',
+        lecturaMantencion: 1240,
+        isScheduledService: true,
+      },
+    });
+  });
+
+  it('sin declararla (o en false) el body no lleva isScheduledService', async () => {
+    submitWriteMock.mockResolvedValueOnce(enviado(RESULTADO));
+
+    const { result } = renderHook(() => useFinishTask(), { wrapper });
+    result.current.mutate({ orden: ORDEN, intervencion: INTERVENCION_INPUT, isScheduledService: false });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect((submitWriteMock.mock.calls[0][1] as { body: object }).body).not.toHaveProperty('isScheduledService');
+  });
+
   it('con 3 fotos, el write lleva 3 archivos en fotoKeys.0..2 (el replay sube cada una e inyecta su key)', async () => {
     submitWriteMock.mockResolvedValueOnce(enviado(RESULTADO));
     const fotos = ['a', 'b', 'c'].map((n) => new File([n], `cierre-${n}.jpg`, { type: 'image/jpeg' }));

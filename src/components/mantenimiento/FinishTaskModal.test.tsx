@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import type { OrdenTrabajo } from '../../types/mantenimiento';
 
@@ -65,18 +65,19 @@ import { mockObjectUrls } from '../../test/object-url';
 import { FinishTaskModal } from './FinishTaskModal';
 import type { EquipmentRef } from './workshop';
 
+/** Una preventiva de la pauta (cuenta siempre: no se pregunta si es de pauta). */
 const ORDEN: OrdenTrabajo = {
   id: 'ot-1',
   equipoId: 'CM-007',
   hallazgoId: null,
-  pautaMilestone: null,
-  pautaCycle: null,
+  pautaMilestone: 250,
+  pautaCycle: 1,
   titulo: 'Cambio de aceite motor y filtro',
   estado: 'EN_PROCESO',
   prioridad: 'MEDIA',
   tipo: 'PREVENTIVA',
-  origen: 'MANUAL',
-  origenDetalle: null,
+  origen: 'PREVENTIVO',
+  origenDetalle: 'Pauta: 250 h · ciclo 1',
   asignadoA: null,
   tareas: [],
   createdAt: '2026-10-05T08:30:00.000Z',
@@ -466,19 +467,6 @@ describe('FinishTaskModal', () => {
       expect((mutateMock.mock.calls[0][0] as { lecturaMantencion?: number }).lecturaMantencion).toBe(264582);
     });
 
-    it('una preventiva hecha a mano en la bitácora (PREVENTIVO, sin hito ni tareas) la pide y la envía', async () => {
-      // El backend la cuenta como la próxima mantención de la pizarra: la
-      // lectura es la misma que en una orden de la pauta.
-      openModal({ ...ORDEN, titulo: 'MANTENCION PREVENTIVA', origen: 'PREVENTIVO' });
-      fillDetalle();
-      fireEvent.change(screen.getByLabelText(LECTURA_H), { target: { value: '1240' } });
-      elegirComoQueda();
-      submitForm();
-
-      await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(1));
-      expect((mutateMock.mock.calls[0][0] as { lecturaMantencion?: number }).lecturaMantencion).toBe(1240);
-    });
-
     it('una correctiva no la pide ni la envía', async () => {
       openModal(CORRECTIVA);
       expect(screen.queryByLabelText(LECTURA_H)).toBeNull();
@@ -489,6 +477,98 @@ describe('FinishTaskModal', () => {
 
       await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(1));
       expect(mutateMock.mock.calls[0][0]).not.toHaveProperty('lecturaMantencion');
+    });
+  });
+  describe('preventiva hecha a mano: «¿Es la mantención de pauta?»', () => {
+    /** Lo que crea la bitácora: PREVENTIVA sin hito de la pauta ni tareas. */
+    const MANUAL: OrdenTrabajo = {
+      ...ORDEN,
+      titulo: 'Chequeo general',
+      pautaCycle: null,
+      pautaMilestone: null,
+      origenDetalle: null,
+    };
+    const PREGUNTA = '¿Es la mantención de pauta (cambio de aceite y filtros)?';
+    const responder = (respuesta: 'Sí' | 'No') => {
+      const grupo = screen.getByRole('group', { name: PREGUNTA });
+      fireEvent.click(within(grupo).getByRole('button', { name: respuesta }));
+    };
+
+    it('parte en «No»: sin lectura de la mantención y el cierre no la declara', async () => {
+      openModal(MANUAL);
+      expect(screen.getByText(PREGUNTA)).toBeTruthy();
+      expect(screen.queryByLabelText(LECTURA_H)).toBeNull();
+      // Queda el horómetro de cierre opcional, como en cualquier operación.
+      expect(screen.getByText('Horómetro de cierre')).toBeTruthy();
+      fillDetalle();
+      elegirComoQueda();
+      submitForm();
+
+      await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(1));
+      const call = mutateMock.mock.calls[0][0] as object;
+      expect(call).not.toHaveProperty('lecturaMantencion');
+      expect(call).not.toHaveProperty('isScheduledService');
+    });
+
+    it('con «Sí» pide la lectura (prellenada) y envía isScheduledService + lecturaMantencion', async () => {
+      openModal(MANUAL);
+      responder('Sí');
+      const campo = screen.getByLabelText(LECTURA_H) as HTMLInputElement;
+      expect(campo.value).toBe('1250');
+      fillDetalle();
+      fireEvent.change(campo, { target: { value: '1240' } });
+      elegirComoQueda();
+      submitForm();
+
+      await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(1));
+      const call = mutateMock.mock.calls[0][0] as { lecturaMantencion?: number; isScheduledService?: boolean };
+      expect(call.isScheduledService).toBe(true);
+      expect(call.lecturaMantencion).toBe(1240);
+    });
+
+    it('con «Sí» la lectura es obligatoria', async () => {
+      openModal(MANUAL, [{ ...EQUIPMENT[0]!, currentHourmeter: null }]);
+      responder('Sí');
+      fillDetalle();
+      elegirComoQueda();
+      submitForm();
+
+      await waitFor(() => expect(screen.getByText('Indica la lectura al momento de la mantención.')).toBeTruthy());
+      expect(mutateMock).not.toHaveBeenCalled();
+    });
+
+    it('«Sí» y luego «No»: la lectura desaparece y no viaja', async () => {
+      openModal(MANUAL, [{ ...EQUIPMENT[0]!, controlUnit: 'KM', currentHourmeter: null, currentMileage: 84306 }]);
+      responder('Sí');
+      expect(screen.getByLabelText(/Kilometraje al momento de la mantención/)).toBeTruthy();
+      responder('No');
+      expect(screen.queryByLabelText(/Kilometraje al momento de la mantención/)).toBeNull();
+      fillDetalle();
+      elegirComoQueda();
+      submitForm();
+
+      await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(1));
+      const call = mutateMock.mock.calls[0][0] as { intervencion: { horometro?: number } };
+      expect(call).not.toHaveProperty('lecturaMantencion');
+      expect(call).not.toHaveProperty('isScheduledService');
+      // El km prellenado con «Sí» no queda como horómetro de la intervención.
+      expect(call.intervencion.horometro).toBeUndefined();
+    });
+
+    it('a una orden de la pauta o del servicio del liviano no se le pregunta: cuentan siempre', () => {
+      openModal(ORDEN);
+      expect(screen.queryByText(PREGUNTA)).toBeNull();
+      cleanup();
+      openModal({ ...MANUAL, origenDetalle: 'Livianos: mantención de 30.000 km' }, [
+        { ...EQUIPMENT[0]!, controlUnit: 'KM', currentHourmeter: null, currentMileage: 84306 },
+      ]);
+      expect(screen.queryByText(PREGUNTA)).toBeNull();
+      expect(screen.getByLabelText(/Kilometraje al momento de la mantención/)).toBeTruthy();
+    });
+
+    it('a una correctiva no se le pregunta', () => {
+      openModal({ ...MANUAL, tipo: 'CORRECTIVA' });
+      expect(screen.queryByText(PREGUNTA)).toBeNull();
     });
   });
 });

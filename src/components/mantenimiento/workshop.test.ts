@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { OrdenTrabajo } from '../../types/mantenimiento';
 import {
   registrableComoHecha,
+  preguntaSiEsPauta,
   responsableDe,
   buildWorkshopStats,
   equipmentLabel,
@@ -280,5 +281,23 @@ describe('fotosIntervencion', () => {
 
   it('sin fotos, lista vacía', () => {
     expect(fotosIntervencion({ fotoUrl: null, fotoUrls: [] })).toEqual([]);
+  });
+});
+
+describe('preguntaSiEsPauta (finalizar: «¿Es la mantención de pauta?»)', () => {
+  it('solo a una PREVENTIVA hecha a mano', () => {
+    expect(preguntaSiEsPauta({ pautaCycle: null, origenDetalle: null, tipo: 'PREVENTIVA' })).toBe(true);
+    expect(preguntaSiEsPauta({ pautaCycle: null, origenDetalle: 'J. Pérez', tipo: 'PREVENTIVA' })).toBe(true);
+  });
+
+  it('no a las que cuentan siempre (pauta, pauta antigua, servicio del liviano) ni a una correctiva', () => {
+    expect(preguntaSiEsPauta({ pautaCycle: 1, origenDetalle: null, tipo: 'PREVENTIVA' })).toBe(false);
+    expect(preguntaSiEsPauta({ pautaCycle: null, origenDetalle: 'Pauta: 250 h · ciclo 2', tipo: 'PREVENTIVA' })).toBe(
+      false,
+    );
+    expect(
+      preguntaSiEsPauta({ pautaCycle: null, origenDetalle: 'Livianos: mantención de 20.000 km', tipo: 'PREVENTIVA' }),
+    ).toBe(false);
+    expect(preguntaSiEsPauta({ pautaCycle: null, origenDetalle: null, tipo: 'CORRECTIVA' })).toBe(false);
   });
 });

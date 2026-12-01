@@ -88,6 +88,9 @@ const orden = (over: Partial<OrdenTrabajo> & Pick<OrdenTrabajo, 'id'>): OrdenTra
   ...over,
 });
 
+/** La orden del servicio de un liviano: cuenta siempre (no se pregunta si es de pauta). */
+const SERVICIO_LIVIANO = { origen: 'PREVENTIVO', origenDetalle: 'Livianos: mantención de 270.000 km' } as const;
+
 const LISTA: OrdenTrabajo[] = [
   orden({ id: 'ot1' }),
   orden({
@@ -259,24 +262,69 @@ describe('MantencionesAdminView', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Inoperativo' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finalizar mantención' }));
 
+    // Preventiva hecha a mano y «¿Es la mantención de pauta?» en «No» (por
+    // defecto): se cierra sin lectura y sin declararla — no mueve la pizarra.
     expect(finalizarMock).toHaveBeenCalledWith(
       {
         orden: expect.objectContaining({ id: 'ot3' }),
         intervencion: { tipo: 'PREVENTIVA', detalle: 'Cambio de filtros' },
         equipmentStatus: 'OUT_OF_SERVICE',
-        // Preventiva: la lectura de la mantención, prellenada con el horómetro actual.
-        lecturaMantencion: 512,
         fotos: [],
       },
       expect.anything(),
     );
   });
 
-  it('finalizar una PREVENTIVA exige la lectura de la mantención (acepta coma decimal)', () => {
+  it('una preventiva hecha a mano pregunta si es la mantención de pauta: en «No» no pide la lectura', () => {
     renderView(`${REGISTRO}&estado=sin-terminar&id=ot3`);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Marcar como finalizada' }));
 
     const dialog = screen.getByRole('dialog');
+    const grupo = within(dialog).getByRole('group', {
+      name: '¿Es la mantención de pauta (cambio de aceite y filtros)?',
+    });
+    expect(within(grupo).getByRole('button', { name: 'No' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(dialog).queryByLabelText('Horómetro al momento de la mantención (h)')).toBeNull();
+  });
+
+  it('a una orden de la pauta no se le pregunta: pide la lectura y no declara nada', () => {
+    ordenesHook.mockReturnValue(
+      ok([
+        orden({
+          id: 'ot8',
+          estado: 'EN_PROCESO',
+          origen: 'PREVENTIVO',
+          origenDetalle: 'Pauta: 500 h · ciclo 1',
+          pautaCycle: 1,
+          pautaMilestone: 500,
+        }),
+      ]),
+    );
+    renderView(`${REGISTRO}&estado=sin-terminar&id=ot8`);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Marcar como finalizada' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(
+      within(dialog).queryByRole('group', { name: '¿Es la mantención de pauta (cambio de aceite y filtros)?' }),
+    ).toBeNull();
+    expect(within(dialog).getByLabelText('Horómetro al momento de la mantención (h)')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Qué se hizo'), { target: { value: 'Cambio de filtros' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Operativo' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finalizar mantención' }));
+    const call = finalizarMock.mock.calls[0][0] as object;
+    expect(call).toHaveProperty('lecturaMantencion', 512);
+    expect(call).not.toHaveProperty('isScheduledService');
+  });
+
+  it('con «Sí» exige la lectura de la mantención (acepta coma decimal) y la declara como de pauta', () => {
+    renderView(`${REGISTRO}&estado=sin-terminar&id=ot3`);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Marcar como finalizada' }));
+
+    const dialog = screen.getByRole('dialog');
+    const grupo = within(dialog).getByRole('group', {
+      name: '¿Es la mantención de pauta (cambio de aceite y filtros)?',
+    });
+    fireEvent.click(within(grupo).getByRole('button', { name: 'Sí' }));
     const lectura = within(dialog).getByLabelText('Horómetro al momento de la mantención (h)') as HTMLInputElement;
     expect(lectura.value).toBe('512');
     fireEvent.change(within(dialog).getByLabelText('Qué se hizo'), { target: { value: 'Cambio de filtros' } });
@@ -289,14 +337,22 @@ describe('MantencionesAdminView', () => {
     fireEvent.change(lectura, { target: { value: '510,5' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Finalizar mantención' }));
     expect(finalizarMock).toHaveBeenCalledWith(
-      expect.objectContaining({ lecturaMantencion: 510.5, equipmentStatus: 'OPERATIONAL' }),
+      expect.objectContaining({ lecturaMantencion: 510.5, equipmentStatus: 'OPERATIONAL', isScheduledService: true }),
       expect.anything(),
     );
   });
 
   it('en un liviano la lectura es en km enteros: «264.582» viaja como 264582 (caso TLJD77)', () => {
     ordenesHook.mockReturnValue(
-      ok([orden({ id: 'ot6', equipoId: 'e3', titulo: 'Mantención 264.582 km', estado: 'EN_PROCESO' })]),
+      ok([
+        orden({
+          id: 'ot6',
+          equipoId: 'e3',
+          titulo: 'Mantención 264.582 km',
+          estado: 'EN_PROCESO',
+          ...SERVICIO_LIVIANO,
+        }),
+      ]),
     );
     renderView(`${REGISTRO}&estado=sin-terminar&id=ot6`);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Marcar como finalizada' }));
@@ -328,7 +384,15 @@ describe('MantencionesAdminView', () => {
 
   it('una lectura actual con decimales se prellena hacia abajo: el botón no queda apagado sin motivo', () => {
     ordenesHook.mockReturnValue(
-      ok([orden({ id: 'ot7', equipoId: 'e4', titulo: 'Mantención 264.582 km', estado: 'EN_PROCESO' })]),
+      ok([
+        orden({
+          id: 'ot7',
+          equipoId: 'e4',
+          titulo: 'Mantención 264.582 km',
+          estado: 'EN_PROCESO',
+          ...SERVICIO_LIVIANO,
+        }),
+      ]),
     );
     renderView(`${REGISTRO}&estado=sin-terminar&id=ot7`);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Marcar como finalizada' }));
