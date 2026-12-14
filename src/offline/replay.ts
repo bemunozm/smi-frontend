@@ -16,6 +16,9 @@ import {
   type RegisterClosedCardOp,
 } from './db';
 import { purgeApiCacheFor } from './api-cache';
+import { siguienteOperacion } from './queue-order';
+import { pedirEnvioEnSegundoPlano } from './background-sync-register';
+import { BACKGROUND_SYNC_DONE_MESSAGE, REPLAY_LOCK_NAME } from './sync-constants';
 import { applyCardToCache, applyHallazgoToCache, applyTrabajoExtraToCache } from './cache-upserts';
 import { closeCrossTab, listenCrossTab, publishOutcome, requestRemoteSync, type SharedOutcome } from './cross-tab';
 import { ENDPOINTS, isEndpointKey } from './endpoints';
@@ -49,7 +52,7 @@ const UPLOAD_BASE_TIMEOUT_MS = 60_000;
 const UPLOAD_TIMEOUT_PER_MB_MS = 30_000;
 const UPLOAD_MAX_TIMEOUT_MS = 300_000;
 const SYNC_INTERVAL_MS = 45_000;
-const REPLAY_LOCK_NAME = 'smi-outbox-replay';
+
 /** Cuántos 500/501 seguidos de UNA operación se reintentan solos antes de pedir
  * atención. Los errores de red y los de infraestructura (502/503/504, un túnel o
  * proxy caído) NO tienen tope: no hay nada roto en el registro, solo que esperar. */
@@ -388,7 +391,12 @@ async function runReplayForCurrentUser(): Promise<void> {
   // Sin red en absoluto no hay nada que intentar: cada run solo gastaría un intento de
   // la primera operación. Se espera al evento `online` (`useSyncEngine`), al próximo
   // disparador con señal, o a un intento manual (`syncNow`), que no confía en el flag.
-  if (!forced && typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (!forced && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    // Que el navegador mande la cola cuando vuelva la señal, aunque para
+    // entonces la app esté cerrada (Background Sync, solo Chrome/Android).
+    void pedirEnvioEnSegundoPlano();
+    return;
+  }
   try {
     await withReplayLock(() => runReplay(userId));
   } catch (error) {
@@ -425,16 +433,48 @@ export function useSyncEngine(userId: string | null): void {
     const onOnline = () => requestSync();
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') requestSync();
+      // La app sale de pantalla (y en el teléfono deja de correr) con registros
+      // sin enviar: que los mande el Service Worker cuando haya conexión.
+      else if (document.visibilityState === 'hidden') void pedirEnvioSiHayPendientes();
     };
+    // El Service Worker mandó parte de la cola mientras la app no miraba:
+    // refrescar lo que se muestra y seguir con lo que quede.
+    const onWorkerMessage = (event: MessageEvent) => {
+      const data: unknown = event.data;
+      if (typeof data === 'object' && data !== null && (data as { type?: unknown }).type === BACKGROUND_SYNC_DONE_MESSAGE) {
+        invalidateNamed(LEGACY_REFRESH, 'all');
+        requestSync();
+      }
+    };
+    const worker = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    worker?.addEventListener('message', onWorkerMessage);
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
     const intervalId = window.setInterval(() => requestSync(), SYNC_INTERVAL_MS);
     return () => {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      worker?.removeEventListener('message', onWorkerMessage);
       window.clearInterval(intervalId);
     };
   }, []);
+}
+
+/** Registra el Background Sync solo si el usuario de la sesión tiene algo
+ * por enviar (sin contar lo que espera una acción humana). */
+async function pedirEnvioSiHayPendientes(): Promise<void> {
+  const userId = currentUserId;
+  if (!userId) return;
+  try {
+    const hayPendientes = await db.outbox
+      .where('[userId+seq]')
+      .between([userId, -Infinity], [userId, Infinity])
+      .filter((op) => op.status !== 'needs_attention')
+      .count();
+    if (hayPendientes > 0) await pedirEnvioEnSegundoPlano();
+  } catch (error) {
+    logger.error('No se pudo pedir el envío en segundo plano.', error);
+  }
 }
 
 // --- El motor propiamente dicho ---------------------------------------------
@@ -1001,32 +1041,7 @@ async function nextPendingOp(userId: string, deferred: ReadonlySet<string>): Pro
   const ops = (await db.outbox.where('[userId+seq]').between([userId, -Infinity], [userId, Infinity]).toArray()).sort(
     bySeq,
   );
-  // Recorrido FIFO con dos conjuntos de "retenidos": las operaciones que
-  // esperan una acción humana (`needs_attention`), las que fallaron por algo
-  // transitorio en este run (`deferred`) o que están bloqueadas por otra, y las
-  // entidades que tocan. Una operación posterior se retiene si
-  // `dependsOn` apunta a una retenida (transitivo, porque el recorrido sigue el
-  // orden) o si actúa sobre una entidad con una operación anterior retenida:
-  // mandarla igual aplicaría un cambio sobre algo que nunca llegó, o se
-  // saltaría el orden entre dos ediciones del mismo dato. NO cambia su
-  // `status` ni altera el orden del resto de la cola.
-  const heldIds = new Set<string>();
-  const heldKeys = new Set<string>();
-  for (const op of ops) {
-    const waitingForSomeone = op.status === 'needs_attention' || deferred.has(op.id);
-    const blocked =
-      !waitingForSomeone &&
-      ((op.dependsOn ?? []).some((id) => heldIds.has(id)) || (op.entityKey != null && heldKeys.has(op.entityKey)));
-    if (waitingForSomeone || blocked) {
-      heldIds.add(op.id);
-      if (op.entityKey) heldKeys.add(op.entityKey);
-      continue;
-    }
-    // `syncing`: ya la está procesando ESTE mismo run (no debería verse porque
-    // el run es secuencial, pero queda como guarda).
-    if (op.status !== 'syncing') return op;
-  }
-  return undefined;
+  return siguienteOperacion(ops, deferred);
 }
 
 /**
@@ -1112,6 +1127,9 @@ async function runReplay(userId: string): Promise<void> {
     // quitar antes el cache del Service Worker solo dejaría sin lecturas: las
     // listas pendientes de refrescar esperan al próximo run con conexión.
     if (!stopped && !authRequired) await refreshAfterSync();
+    // Quedó algo por la conexión: si la app se cierra antes del próximo
+    // intento, que lo mande el Service Worker al volver la señal.
+    if (hadTransientFailure && !authRequired) void pedirEnvioEnSegundoPlano();
   } finally {
     useEngineStore.setState({ syncing: false });
   }
