@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 
 import { lineaEstadoCorreo, useShiftRegister, type EstadoReporte, type TarjetaTurno } from '../hooks/useShiftRegister';
-import { agruparPorTurno, registradaDespues, rotuloTurno } from '../hooks/shift-register-helpers';
+import { agruparPorTurno, motivoCierreRechazado, registradaDespues, rotuloTurno } from '../hooks/shift-register-helpers';
 import { RecordPhoto } from '../components/RecordPhoto';
 import { FotoRespaldoField } from '../components/flota/FotoRespaldoField';
 import { AdBlueCampos } from '../components/terreno/AdBlueCampos';
@@ -614,6 +614,7 @@ export function RegistroEquipoView() {
           </>
         )}
         {botonEditar(t, true)}
+        {t.cierreRequiereAtencion && <MarcaSinSincronizar requiereAtencion />}
         {t.edicionSinSincronizar && <MarcaSinSincronizar edicion requiereAtencion={t.edicionRequiereAtencion} />}
         {t.sinSincronizar && (
           <div className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--warning-soft-foreground)]">
@@ -648,6 +649,7 @@ export function RegistroEquipoView() {
                 Sin sincronizar
               </div>
             )}
+            {t.cierreRequiereAtencion && <MarcaSinSincronizar requiereAtencion />}
             {t.edicionSinSincronizar && <MarcaSinSincronizar edicion requiereAtencion={t.edicionRequiereAtencion} />}
           </td>
           <td className={`${TD} tabular text-right`}>{fmt(t.inicial)}</td>
@@ -850,12 +852,24 @@ export function RegistroEquipoView() {
           </div>
         ) : (
           <>
-            <Boton variante="contorno" ancho onClick={() => abrirCierre(t.id)}>
+            <Boton
+              variante="contorno"
+              ancho
+              disabled={t.cierreRequiereAtencion}
+              onClick={() => abrirCierre(t.id)}
+            >
               Cerrar camioneta <ArrowRight className="h-[19px] w-[19px]" />
             </Boton>
-            <p className="m-0 text-center text-[12.5px] text-muted-foreground">
-              Al echarle combustible, o sin carga si hubo un corte de luz.
-            </p>
+            {t.cierreRequiereAtencion ? (
+              <>
+                <MarcaSinSincronizar requiereAtencion />
+                <Hint>{motivoCierreRechazado(t)}</Hint>
+              </>
+            ) : (
+              <p className="m-0 text-center text-[12.5px] text-muted-foreground">
+                Al echarle combustible, o sin carga si hubo un corte de luz.
+              </p>
+            )}
           </>
         )}
         {t.sinSincronizar && (

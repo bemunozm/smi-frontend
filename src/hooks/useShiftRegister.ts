@@ -11,9 +11,10 @@ import { useEditarTarjeta, type UseEditarTarjetaResult } from './useEditarTarjet
 import { useExitReportState } from './useExitReportState';
 import { useShiftProjection } from './useShiftProjection';
 import { useTurnoSelector } from './useTurnoSelector';
-import type { EstadoReporte, TarjetaTurno } from './shift-register-helpers';
+import { motivoCierreRechazado, type EstadoReporte, type TarjetaTurno } from './shift-register-helpers';
 import type { OutboxLastError } from '../offline/db';
 import type { ResultadoAdBlue } from '../lib/adblue';
+import { TERRENO_REFRESH } from '../lib/terreno-refresh';
 import { toDateOnly, type ContextoTurno, type Turno } from '../lib/turno';
 import type { UsePhotoCaptureFlowResult } from '../lib/usePhotoCaptureFlow';
 import type { Equipment } from '../types/equipment';
@@ -169,9 +170,9 @@ export interface UseShiftRegisterResult {
 }
 
 export function useShiftRegister(): UseShiftRegisterResult {
-  const { data: equipos = [] } = useEquipment();
+  const { data: equipos = [] } = useEquipment({}, TERRENO_REFRESH);
   const { data: operadores = [] } = useOperators({ isActive: true });
-  const { data: tarjetasServidor = [] } = useShiftCardsMine();
+  const { data: tarjetasServidor = [] } = useShiftCardsMine(TERRENO_REFRESH);
   const { user, role } = useCurrentUser();
   const ops = useOutboxOps(user?.id);
 
@@ -218,6 +219,7 @@ export function useShiftRegister(): UseShiftRegisterResult {
    * lo que quedó abierto del turno anterior.
    */
   const motivoSinCierre = (t: TarjetaTurno): string | null => {
+    if (t.cierreRequiereAtencion) return motivoCierreRechazado(t);
     if (veTodo || modoPasado || t.liviano || t.estado !== 'curso') return null;
     if (!proyeccion.enCurso.some((x) => x.id === t.id) || reporte.reporteCubre(t)) return null;
     if (reporte.reporteEstado === 'requiere-atencion') {

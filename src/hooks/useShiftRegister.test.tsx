@@ -734,6 +734,54 @@ describe('useShiftRegister', () => {
       await waitFor(() => expect(result.current.cerradas).toHaveLength(1));
       expect(result.current.disponibles.map((e) => e.id)).toEqual(['eq_1']);
     });
+
+    describe('cierre RECHAZADO por el servidor (needs_attention)', () => {
+      const rechazado = () =>
+        closeOp('c1', {
+          status: 'needs_attention',
+          lastError: { code: 'ALREADY_CLOSED', status: 409, message: 'La tarjeta ya fue cerrada.' },
+        });
+
+      it('la tarjeta sigue en curso (no se pinta cerrada) y lleva el motivo', async () => {
+        mockApis({ tarjetas: [CARD_ABIERTA_ACTUAL] });
+        mockOps = [rechazado()];
+        const { Wrapper } = withQueryClient();
+
+        const { result } = renderHook(() => useShiftRegister(), { wrapper: Wrapper });
+
+        await waitFor(() => expect(result.current.abiertasActual).toHaveLength(1));
+        const t = result.current.abiertasActual[0]!;
+        expect(t.estado).toBe('curso');
+        expect(t.cierreRequiereAtencion).toBe(true);
+        expect(t.cierreError).toBe('La tarjeta ya fue cerrada.');
+        expect(result.current.cerradas).toHaveLength(0);
+      });
+
+      it('no ofrece cerrarla de nuevo: manda a Sincronización con el motivo', async () => {
+        mockApis({ tarjetas: [CARD_ABIERTA_ACTUAL] });
+        mockOps = [rechazado()];
+        const { Wrapper } = withQueryClient();
+
+        const { result } = renderHook(() => useShiftRegister(), { wrapper: Wrapper });
+
+        await waitFor(() => expect(result.current.abiertasActual).toHaveLength(1));
+        const motivo = result.current.motivoSinCierre(result.current.abiertasActual[0]!);
+        expect(motivo).toContain('no se pudo enviar (La tarjeta ya fue cerrada)');
+        expect(motivo).toContain('Sincronización');
+      });
+
+      it('NO libera el equipo: para el servidor sigue ocupado', async () => {
+        const ocupado = { ...EQUIPO, id: 'eq_1', openShift: { supervisorName: 'Ana Soto' } };
+        mockApis({ equipos: [ocupado], tarjetas: [CARD_ABIERTA_ACTUAL] });
+        mockOps = [rechazado()];
+        const { Wrapper } = withQueryClient();
+
+        const { result } = renderHook(() => useShiftRegister(), { wrapper: Wrapper });
+
+        await waitFor(() => expect(result.current.abiertasActual).toHaveLength(1));
+        expect(result.current.disponibles).toHaveLength(0);
+      });
+    });
   });
 
   describe('reporte de salida (conectado al outbox)', () => {
