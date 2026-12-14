@@ -21,6 +21,7 @@ const NOTIF_TIPO_CONFIG: Record<NotificacionTipo, NotifTipoConfig> = {
   [NOTIF_TIPOS.LIGHT_SERVICE_DUE]: { label: 'Mantención por km', color: 'warning' },
   [NOTIF_TIPOS.PREVENTIVE_SERVICE_DUE]: { label: 'Mantención preventiva', color: 'warning' },
   [NOTIF_TIPOS.SHIFT_OPEN_CARDS]: { label: 'Equipos abiertos', color: 'danger' },
+  [NOTIF_TIPOS.SHIFT_OPEN_CARDS_OVERDUE]: { label: 'Equipos sin cerrar', color: 'danger' },
 };
 
 /**

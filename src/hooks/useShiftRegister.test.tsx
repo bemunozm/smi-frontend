@@ -735,6 +735,49 @@ describe('useShiftRegister', () => {
       expect(result.current.disponibles.map((e) => e.id)).toEqual(['eq_1']);
     });
 
+    describe('hint de equipos ocupados por otro supervisor', () => {
+      const ocupado = (id: string, code: string, supervisorName: string, fecha: string) => ({
+        ...EQUIPO,
+        id,
+        internalCode: code,
+        openShift: {
+          id: `card_${id}`,
+          valorInicial: 100,
+          operador: 'Op',
+          operatorId: null,
+          turno: 'NOCTURNO',
+          fecha,
+          supervisorName,
+          shiftId: null,
+        },
+      });
+
+      it('dice quién y desde cuándo, agrupado por supervisor, y qué hacer si es de un turno terminado', async () => {
+        mockApis({
+          equipos: [
+            ocupado('eq_3', 'SEM 03', 'Johan Ibaceta', '2020-12-14T00:51:00.000Z'),
+            ocupado('eq_6', 'SEM 06', 'Johan Ibaceta', '2020-12-14T00:51:00.000Z'),
+          ],
+        });
+        const { Wrapper } = withQueryClient();
+
+        const { result } = renderHook(() => useShiftRegister(), { wrapper: Wrapper });
+
+        await waitFor(() => expect(result.current.equipoHint).toContain('SEM 03 y SEM 06 están ocupados por Johan Ibaceta desde'));
+        expect(result.current.equipoHint).toContain('pídele a ese supervisor que abra la app con internet');
+      });
+
+      it('un equipo ocupado en el turno que corre no lleva la sugerencia', async () => {
+        mockApis({ equipos: [ocupado('eq_3', 'SEM 03', 'Ana Soto', new Date().toISOString())] });
+        const { Wrapper } = withQueryClient();
+
+        const { result } = renderHook(() => useShiftRegister(), { wrapper: Wrapper });
+
+        await waitFor(() => expect(result.current.equipoHint).toContain('SEM 03 está ocupado por Ana Soto desde'));
+        expect(result.current.equipoHint).not.toContain('pídele');
+      });
+    });
+
     describe('cierre RECHAZADO por el servidor (needs_attention)', () => {
       const rechazado = () =>
         closeOp('c1', {

@@ -24,10 +24,23 @@ export interface SyncStatusPresentation {
  * no esconde la cola: sigue contando lo que espera y lo que requiere atención,
  * porque es justo cuando una tablet reiniciada en faena necesita saberlo.
  */
+/** Desde cuánto un registro sin enviar deja de ser «normal» y la barra insiste. */
+export const PENDIENTE_ATRASADO_MS = 30 * 60 * 1000;
+
+/** `45 min` / `3 h` / `2 días`. */
+function hace(ms: number): string {
+  const min = Math.max(1, Math.floor(ms / 60_000));
+  if (min < 60) return `${min} min`;
+  const horas = Math.floor(min / 60);
+  if (horas < 48) return `${horas} h`;
+  return `${Math.floor(horas / 24)} días`;
+}
+
 export function syncStatusPresentation(
   sync: SyncState,
   isOfflineSnapshot: boolean,
   enLinea: boolean,
+  ahora: number = Date.now(),
 ): SyncStatusPresentation {
   if (sync.authRequired) {
     return {
@@ -80,6 +93,29 @@ export function syncStatusPresentation(
       tono: 'neutral',
       icono: <RefreshCw className="mt-0.5 h-[18px] w-[18px] shrink-0 animate-spin" />,
       texto: 'Sincronizando…',
+    };
+  }
+
+  const atraso = sync.oldestPendingAt != null ? ahora - sync.oldestPendingAt : 0;
+  if (sync.pendingCount > 0 && atraso >= PENDIENTE_ATRASADO_MS) {
+    // Lleva rato en el teléfono: casi siempre es que la app no estuvo abierta
+    // con internet (el envío solo corre con la app en pantalla). Mientras no
+    // llegue, para el servidor el equipo sigue abierto y el turno siguiente no
+    // lo puede usar (SEM 03/06, 14-12-2026).
+    return {
+      tono: 'danger',
+      icono: <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0" />,
+      texto: (
+        <>
+          <b>
+            {plural(sync.pendingCount, 'registro', 'registros')} sin enviar hace {hace(atraso)}.
+          </b>{' '}
+          {enLinea
+            ? 'Deja la app abierta en esta pantalla hasta que diga «Todo sincronizado».'
+            : 'Se envían solos con la app abierta y con internet: búscala antes de guardar el teléfono.'}{' '}
+          Mientras no lleguen, el siguiente turno no ve tus cierres.
+        </>
+      ),
     };
   }
 

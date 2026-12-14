@@ -35,5 +35,11 @@ export function rutaDeGestion(notificacion: Notificacion, role: Role | null): st
     return '/inventario';
   }
 
+  // Equipos que siguen abiertos horas después del fin del turno: el
+  // administrador los ve (y puede cerrarlos) en el listado de Flota.
+  if (notificacion.tipo === NOTIF_TIPOS.SHIFT_OPEN_CARDS_OVERDUE && role === ROLES.ADMIN) {
+    return '/equipos';
+  }
+
   return null;
 }

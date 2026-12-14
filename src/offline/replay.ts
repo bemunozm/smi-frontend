@@ -112,6 +112,10 @@ export interface SyncState {
    * `attentionCount` porque necesitan una acción distinta (Reintentar/
    * Descartar), no solo "esperar señal". */
   pendingCount: number;
+  /** `createdAt` (ms) del registro pendiente MÁS VIEJO, sin contar los
+   * `needs_attention`; `null` si no hay. Sirve para insistir cuando algo
+   * lleva rato guardado en el teléfono sin llegar al servidor. */
+  oldestPendingAt?: number | null;
   attentionCount: number;
   /** Registros sin enviar de OTRA cuenta que inició sesión en este equipo: no se
    * tocan, esperan a que su dueña vuelva a entrar. Solo la cantidad. */
@@ -141,13 +145,18 @@ export function useSyncState(userId: string | null | undefined): SyncState {
 
   let pendingCount = 0;
   let attentionCount = 0;
+  let oldestPendingAt: number | null = null;
   for (const op of ops) {
     if (op.status === 'needs_attention') attentionCount += 1;
-    else pendingCount += 1;
+    else {
+      pendingCount += 1;
+      if (oldestPendingAt == null || op.createdAt < oldestPendingAt) oldestPendingAt = op.createdAt;
+    }
   }
 
   return {
     pendingCount,
+    oldestPendingAt,
     attentionCount,
     otherAccountCount,
     syncing: engine.syncing,
