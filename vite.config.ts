@@ -1,7 +1,40 @@
-import { defineConfig, loadEnv } from 'vite'
+import { build, defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+/**
+ * Compila `src/sw/background-sync-entry.ts` (envío de la cola offline en
+ * segundo plano, Background Sync) a `dist/bg-sync-sw.js`: un script clásico
+ * (IIFE) que el SW de Workbox carga con `importScripts`, igual que
+ * `public/push-sw.js`, pero escrito en TypeScript para compartir con la app
+ * el esquema de la cola (`offline/db.ts`) y sus reglas de orden. Solo en
+ * `build`: en desarrollo no hay Service Worker.
+ */
+function smiBackgroundSyncWorker(apiUrl: string): Plugin {
+  return {
+    name: 'smi-background-sync-worker',
+    apply: 'build',
+    async closeBundle() {
+      await build({
+        configFile: false,
+        logLevel: 'warn',
+        publicDir: false,
+        define: { 'import.meta.env.VITE_API_URL': JSON.stringify(apiUrl) },
+        build: {
+          outDir: 'dist',
+          emptyOutDir: false,
+          lib: {
+            entry: 'src/sw/background-sync-entry.ts',
+            formats: ['iife'],
+            name: 'SmiBackgroundSync',
+            fileName: () => 'bg-sync-sw.js',
+          },
+        },
+      })
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -58,6 +91,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      smiBackgroundSyncWorker(env.VITE_API_URL ?? ''),
       VitePWA({
         registerType: 'prompt',
         // `null` está deprecado a favor de `false` (mismo efecto: no
@@ -118,7 +152,10 @@ export default defineConfig(({ mode }) => {
           // script aparte en `public/` porque el SW lo genera Workbox: esto
           // los inyecta con `importScripts` sin cambiar la estrategia
           // `generateSW`. Tests: `src/pwa/push-sw.test.ts`.
-          importScripts: ['push-sw.js'],
+          // `bg-sync-sw.js`: envío de la cola offline en segundo plano
+          // (Background Sync, Chrome/Android) — lo compila
+          // `smiBackgroundSyncWorker`, arriba.
+          importScripts: ['push-sw.js', 'bg-sync-sw.js'],
           // Default de Workbox: 2 MiB. El bundle principal ya lo supera (Dexie
           // sumado a lo que ya traía la app) — sin subir esto, `vite build` FALLA
           // (Workbox se niega a precachear un archivo más grande que el límite) y
