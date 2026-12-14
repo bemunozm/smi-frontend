@@ -57,6 +57,7 @@ import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import { formatDecimalInput } from '../lib/decimal';
 import { leerNumero } from '../lib/forms';
 import { fmtDate, fmtNum } from '../lib/format';
+import { TERRENO_REFRESH } from '../lib/terreno-refresh';
 import { toDateOnly } from '../lib/turno';
 import { DateField } from '../components/terreno/DateField';
 import { MarcaSinSincronizar } from '../components/terreno/MarcaSinSincronizar';
@@ -174,7 +175,7 @@ const filaVacia = (): FilaDetalleInput => ({ actividad: '', lugar: '', plantas: 
 
 export function TrabajosExtraView() {
   const esEscritorio = useMediaQuery(DESKTOP_QUERY);
-  const { data: equipos = [] } = useEquipment();
+  const { data: equipos = [] } = useEquipment({}, TERRENO_REFRESH);
   const { registros } = useTrabajosExtraProjection();
   // Mismo catálogo (solo activos) que `RegistroEquipoView`/`OperatorPicker`.
   const { data: operadores = [] } = useOperators({ isActive: true });

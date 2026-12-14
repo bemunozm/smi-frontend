@@ -36,11 +36,18 @@ export { EQUIPMENT_KEY };
  * cambiar de forma, y las mutaciones de abajo (que invalidan el prefijo
  * `['equipment']`) refrescan todo a la vez.
  */
-export function useEquipment(filtros: EquipmentFiltros = {}) {
+export function useEquipment(
+  filtros: EquipmentFiltros = {},
+  /** Las pantallas de Terreno deciden con esta lista qué equipo está libre u
+   * ocupado (`openShift`): la refrescan sola mientras están abiertas, porque
+   * la PWA queda horas en pantalla y lo que cerró otro supervisor no llegaba. */
+  opciones: { refetchInterval?: number; refetchOnWindowFocus?: boolean } = {},
+) {
   const tieneFiltros = Object.keys(filtros).length > 0;
   return useQuery({
     queryKey: tieneFiltros ? [...EQUIPMENT_KEY, filtros] : EQUIPMENT_KEY,
     queryFn: () => EquipmentAPI.list(filtros),
+    ...opciones,
   });
 }
 

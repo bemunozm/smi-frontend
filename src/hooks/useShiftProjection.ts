@@ -239,7 +239,16 @@ export function useShiftProjection({
   rolTemporal = false,
 }: UseShiftProjectionParams): UseShiftProjectionResult {
   const opsAbrir = useMemo(() => ops.filter((op): op is OpenCardOp => op.type === 'openCard'), [ops]);
-  const opsCerrar = useMemo(() => ops.filter((op): op is CloseCardOp => op.type === 'closeCard'), [ops]);
+  // Un cierre que el servidor RECHAZÓ (`needs_attention`) no se superpone: la
+  // tarjeta sigue abierta en el servidor y el equipo sigue ocupado. Pintarla
+  // cerrada hacía creer al supervisor que ya la había cerrado, mientras el
+  // siguiente turno veía el equipo tomado a su nombre (SEM 03/06, 14-12).
+  const opsCerrarTodos = useMemo(() => ops.filter((op): op is CloseCardOp => op.type === 'closeCard'), [ops]);
+  const opsCerrar = useMemo(() => opsCerrarTodos.filter((op) => op.status !== 'needs_attention'), [opsCerrarTodos]);
+  const opsCerrarRechazados = useMemo(
+    () => opsCerrarTodos.filter((op) => op.status === 'needs_attention'),
+    [opsCerrarTodos],
+  );
   const opsRegistrarCerrada = useMemo(
     () => ops.filter((op): op is RegisterClosedCardOp => op.type === 'registerClosedCard'),
     [ops],
@@ -273,6 +282,15 @@ export function useShiftProjection({
       if (!base) return;
       porId.set(op.payload.cardId, overlayCloseOp(base, op, ctx, supervisor, userId));
     });
+    opsCerrarRechazados.forEach((op) => {
+      const base = porId.get(op.payload.cardId);
+      if (!base) return;
+      porId.set(op.payload.cardId, {
+        ...base,
+        cierreRequiereAtencion: true,
+        cierreError: op.lastError?.message,
+      });
+    });
     opsEditar.forEach((op) => {
       const id = op.params.id;
       const base = id ? porId.get(id) : undefined;
@@ -284,6 +302,7 @@ export function useShiftProjection({
     opsAbrir,
     opsRegistrarCerrada,
     opsCerrar,
+    opsCerrarRechazados,
     opsEditar,
     ctx,
     equipos,

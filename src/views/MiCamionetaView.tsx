@@ -31,6 +31,7 @@ import type { TarjetaTurno } from '../hooks/shift-register-helpers';
 import { formatDecimalInput } from '../lib/decimal';
 import { fmtLitros } from '../lib/format';
 import { AYUDA_LITROS } from '../lib/litros';
+import { TERRENO_REFRESH } from '../lib/terreno-refresh';
 import { tiempoEnUso } from '../lib/tiempo-en-uso';
 import { contextoTurno } from '../lib/turno';
 import type { OutboxOp } from '../offline/db';
@@ -137,7 +138,7 @@ export function MiCamionetaView({
   const ctx = useMemo(() => contextoTurno(new Date()), []);
   const navigate = useNavigate();
 
-  const { data: equipos = [] } = useEquipment();
+  const { data: equipos = [] } = useEquipment({}, TERRENO_REFRESH);
   // Se refresca sola: la camioneta la puede cerrar un supervisor, o abrirla
   // el mismo mantenedor desde otro equipo.
   const { data: tarjetasServidor = [] } = useShiftCardsMine({
@@ -221,7 +222,11 @@ export function MiCamionetaView({
 
         {!cerrandoMia && (
           <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
-            <Boton className="sm:flex-1 lg:flex-none" onClick={() => cierre.abrirCierre(mia.id)}>
+            <Boton
+              className="sm:flex-1 lg:flex-none"
+              disabled={mia.cierreRequiereAtencion}
+              onClick={() => cierre.abrirCierre(mia.id)}
+            >
               <Fuel className="size-[18px]" aria-hidden /> Cerrar camioneta
             </Boton>
             {conFicha && equipoEnUso && (
@@ -441,7 +446,12 @@ export function MiCamionetaView({
                 Abierta por {t.supervisor} · {desdeCorto(t.abiertaIso)} · Km inicial {fmtKm(t.inicial)}
               </span>
             </div>
-            <Boton variante="contorno" className="!min-h-10 !text-[13.5px]" onClick={() => cierre.abrirCierre(t.id)}>
+            <Boton
+              variante="contorno"
+              className="!min-h-10 !text-[13.5px]"
+              disabled={t.cierreRequiereAtencion}
+              onClick={() => cierre.abrirCierre(t.id)}
+            >
               <Fuel className="size-4" aria-hidden /> Cerrar camioneta
             </Boton>
           </div>

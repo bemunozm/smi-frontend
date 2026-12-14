@@ -65,6 +65,13 @@ export interface TarjetaTurno {
   /** Una edición suya espera una acción en `SyncStatus` (p. ej. otra persona
    * cambió el mismo dato): no se encadena otra encima. */
   edicionRequiereAtencion?: boolean;
+  /** El cierre guardado en el equipo fue RECHAZADO por el servidor y espera
+   * una acción en `SyncStatus` (Reintentar o Descartar). Para el servidor la
+   * tarjeta sigue abierta —y el equipo ocupado—, así que se muestra en curso,
+   * con el motivo (`cierreError`), y no se ofrece cerrarla de nuevo: un
+   * segundo cierre quedaría retenido detrás del rechazado. */
+  cierreRequiereAtencion?: boolean;
+  cierreError?: string;
   /** Quedó abierta al terminar el turno anterior (todavía sin definir quién la
    * cierra). Nunca en un liviano: esos quedan abiertos a propósito. */
   arrastrada?: boolean;
@@ -83,6 +90,13 @@ export interface TarjetaTurno {
   cerradaPor?: string;
   cerradaPorId?: string;
   cerradaEnActual?: boolean;
+}
+
+/** Por qué no se ofrece cerrar una tarjeta cuyo cierre ya guardado fue
+ * rechazado: se resuelve desde Sincronización (Reintentar o Descartar). */
+export function motivoCierreRechazado(t: Pick<TarjetaTurno, 'cierreError'>): string {
+  const motivo = t.cierreError ? ` (${t.cierreError.replace(/[.\s]+$/, '')})` : '';
+  return `El cierre que guardaste no se pudo enviar${motivo}. Para el servidor sigue abierta: reintenta o descarta el cierre en Sincronización.`;
 }
 
 /** Un liviano sin conductor registrado: lo maneja el supervisor. */

@@ -110,6 +110,9 @@ export function useCierreForm({ tarjetas, ctx, userId }: UseCierreFormParams): U
   const [isCerrando, setIsCerrando] = useState(false);
 
   const abrirCierre = (id: string) => {
+    // Con un cierre rechazado esperando en la cola, uno nuevo quedaría
+    // retenido detrás de él: se resuelve desde Sincronización.
+    if (tarjetas.find((t) => t.id === id)?.cierreRequiereAtencion) return;
     setCerrandoId(id);
     setCierre(DEFAULT_CIERRE);
     // La foto es de ESTA tarjeta: arrastrar la anterior mezclaría el
