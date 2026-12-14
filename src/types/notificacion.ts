@@ -40,6 +40,9 @@ export const NOTIF_TIPOS = {
   /** Terminó el turno del supervisor con pesados abiertos (solo a él) —
    * `data: { shiftId, shiftDate, shiftType }`. */
   SHIFT_OPEN_CARDS: 'shift.open-cards',
+  /** Horas después del fin del turno, sus pesados SIGUEN abiertos (al
+   * administrador) — `data: { shiftId, shiftDate, shiftType, equipmentCodes }`. */
+  SHIFT_OPEN_CARDS_OVERDUE: 'shift.open-cards-overdue',
 } as const;
 
 /** Qué registro corrigieron, tal como lo manda el backend en `data.entity`. */

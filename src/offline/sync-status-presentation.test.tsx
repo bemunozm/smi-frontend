@@ -106,3 +106,38 @@ describe('syncStatusPresentation — pantalla completa de screen (integración l
     expect(screen.getByText(/requiere atención/)).toBeTruthy();
   });
 });
+
+describe('syncStatusPresentation — pendientes atrasados', () => {
+  const AHORA = Date.parse('2026-12-14T11:00:00.000Z');
+
+  it('menos de 30 min: el aviso normal «por sincronizar»', () => {
+    const sync = { ...BASE, pendingCount: 2, oldestPendingAt: AHORA - 29 * 60_000 };
+    const { tono, texto } = syncStatusPresentation(sync, false, true, AHORA);
+    expect(tono).toBe('warning');
+    expect(textoVisible(texto)).toContain('por sincronizar');
+  });
+
+  it('desde 30 min, insiste en rojo con cuánto lleva y qué hacer (con señal)', () => {
+    const sync = { ...BASE, pendingCount: 2, oldestPendingAt: AHORA - 3 * 3_600_000 };
+    const { tono, texto } = syncStatusPresentation(sync, false, true, AHORA);
+    expect(tono).toBe('danger');
+    const visible = textoVisible(texto);
+    expect(visible).toContain('2 registros sin enviar hace 3 h.');
+    expect(visible).toContain('Deja la app abierta');
+    expect(visible).toContain('el siguiente turno no ve tus cierres');
+  });
+
+  it('sin señal, dice que se envían con la app abierta y con internet', () => {
+    const sync = { ...BASE, pendingCount: 1, oldestPendingAt: AHORA - 45 * 60_000 };
+    const { texto } = syncStatusPresentation(sync, false, false, AHORA);
+    const visible = textoVisible(texto);
+    expect(visible).toContain('1 registro sin enviar hace 45 min.');
+    expect(visible).toContain('con la app abierta y con internet');
+  });
+
+  it('lo que requiere atención sigue mandando sobre el atraso', () => {
+    const sync = { ...BASE, attentionCount: 1, pendingCount: 1, oldestPendingAt: AHORA - 5 * 3_600_000 };
+    const { texto } = syncStatusPresentation(sync, false, true, AHORA);
+    expect(textoVisible(texto)).toContain('requiere');
+  });
+});

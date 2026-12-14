@@ -9,7 +9,7 @@ import {
   type TarjetaTurno,
 } from './shift-register-helpers';
 import type { CloseCardOp, HttpWriteOp, OpenCardOp, OutboxOp, RegisterClosedCardOp } from '../offline/db';
-import type { ContextoTurno } from '../lib/turno';
+import { contextoTurno, esTurnoPasado, fechaDeTurno, turnoDe, type ContextoTurno } from '../lib/turno';
 import type { Equipment } from '../types/equipment';
 import type { Operator } from '../types/operator';
 import type { ShiftCardResponse } from '../types/shift';
@@ -159,7 +159,53 @@ function overlayEditOp(base: TarjetaTurno, op: HttpWriteOp, operadores: Operator
   };
 }
 
-function construirHintEquipo(enTaller: Equipment[], ocupados: Equipment[]): string {
+/** `SEM 03`, `SEM 03 y SEM 06`, `CA-1, CA-2 y CA-3`. */
+function listaCodigos(codigos: string[]): string {
+  if (codigos.length <= 1) return codigos.join('');
+  return `${codigos.slice(0, -1).join(', ')} y ${codigos[codigos.length - 1]}`;
+}
+
+/**
+ * Quién tiene cada equipo ocupado y desde cuándo, agrupado por supervisor:
+ * «SEM 03 y SEM 06 están ocupados por Johan Ibaceta desde dom 13/12 21:51».
+ * Si alguno es de un turno que ya terminó, se dice qué hacer: muchas veces ese
+ * supervisor SÍ lo cerró, pero sin señal, y el cierre sigue en su teléfono
+ * (SEM 03/06, 14-12-2026). Antes el selector solo decía «2 equipos no
+ * aparecen porque están ocupados», sin decir de quién.
+ */
+function frasesOcupados(ocupados: Equipment[], ahora: Date): string[] {
+  const reloj = contextoTurno(ahora);
+  const grupos = new Map<string, { quien: string | null; codigos: string[]; desde: Date | null; viejo: boolean }>();
+  for (const equipo of ocupados) {
+    const turno = equipo.openShift!;
+    const quien = turno.supervisorName ?? null;
+    const fecha = new Date(turno.fecha);
+    // Sin fecha legible no se puede decir desde cuándo ni si es de otro turno.
+    const desde = Number.isNaN(fecha.getTime()) ? null : fecha;
+    const viejo = desde != null && esTurnoPasado(fechaDeTurno(desde), turnoDe(desde), reloj);
+    const clave = `${quien ?? ''}|${viejo}`;
+    const grupo = grupos.get(clave);
+    if (grupo) {
+      grupo.codigos.push(equipo.internalCode);
+      if (desde && (grupo.desde == null || desde < grupo.desde)) grupo.desde = desde;
+    } else {
+      grupos.set(clave, { quien, codigos: [equipo.internalCode], desde, viejo });
+    }
+  }
+  const frases = [...grupos.values()].map(({ quien, codigos, desde }) => {
+    const verbo = codigos.length === 1 ? 'está ocupado' : 'están ocupados';
+    const cuando = desde ? ` desde ${fechaHoraCorta(desde.toISOString())}` : '';
+    return `${listaCodigos(codigos)} ${verbo}${quien ? ` por ${quien}` : ''}${cuando}.`;
+  });
+  if ([...grupos.values()].some((g) => g.viejo)) {
+    frases.push(
+      'Si es de un turno que ya terminó, puede que lo hayan cerrado sin señal: pídele a ese supervisor que abra la app con internet para que se envíe.',
+    );
+  }
+  return frases;
+}
+
+function construirHintEquipo(enTaller: Equipment[], ocupados: Equipment[], ahora: Date = new Date()): string {
   const partes: string[] = [];
   if (enTaller.length === 1) {
     partes.push(`${enTaller[0]!.internalCode} no aparece porque no está operativo.`);
@@ -167,13 +213,7 @@ function construirHintEquipo(enTaller: Equipment[], ocupados: Equipment[]): stri
     partes.push(`${enTaller.length} equipos no aparecen porque no están operativos.`);
   }
 
-  if (ocupados.length === 1) {
-    const equipo = ocupados[0]!;
-    const quien = equipo.openShift?.supervisorName;
-    partes.push(`${equipo.internalCode} no aparece porque está ocupado${quien ? ` por ${quien}` : ''}.`);
-  } else if (ocupados.length > 1) {
-    partes.push(`${ocupados.length} equipos no aparecen porque están ocupados.`);
-  }
+  if (ocupados.length > 0) partes.push(...frasesOcupados(ocupados, ahora));
 
   return partes.length > 0
     ? `Solo equipos operativos y libres. ${partes.join(' ')}`
