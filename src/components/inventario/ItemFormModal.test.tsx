@@ -58,6 +58,13 @@ describe('NewItemModal sin bodega activa', () => {
   });
 });
 
+describe('NewItemModal Nº de parte', () => {
+  it('ofrece «Nº de parte (opcional)» al crear', () => {
+    renderModal('b1', 'Casa Matriz');
+    expect(screen.getByLabelText('Nº de parte (opcional)')).toBeTruthy();
+  });
+});
+
 describe('NewItemModal stock mínimo', () => {
   it('ofrece el mínimo de cada bodega al crear, vacío (el 0 es solo el ejemplo)', () => {
     renderModal('b1', 'Casa Matriz', [

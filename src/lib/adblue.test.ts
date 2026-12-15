@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { adBlueIncompleto, validarAdBlue } from './adblue';
+import { ADBLUE_AVISO_BIDONES, adBlueIncompleto, avisoAdBlueBidones, validarAdBlue } from './adblue';
 
 describe('validarAdBlue', () => {
   it('sin AdBlue no hay nada que validar', () => {
@@ -29,6 +29,23 @@ describe('validarAdBlue', () => {
 
   it('pide los litros con el texto de Registro de equipo', () => {
     expect(validarAdBlue(true, null, true).error).toBe('Indica cuántos litros de AdBlue se cargaron.');
+  });
+});
+
+describe('avisoAdBlueBidones', () => {
+  it('avisa solo entre 0 (exclusivo) y 5 (exclusivo)', () => {
+    expect(avisoAdBlueBidones(1)).toBe(ADBLUE_AVISO_BIDONES);
+    expect(avisoAdBlueBidones(4.9)).toBe(ADBLUE_AVISO_BIDONES);
+    expect(avisoAdBlueBidones(5)).toBeNull();
+    expect(avisoAdBlueBidones(10)).toBeNull();
+    expect(avisoAdBlueBidones(0)).toBeNull();
+    expect(avisoAdBlueBidones(null)).toBeNull();
+    expect(avisoAdBlueBidones(Number.NaN)).toBeNull();
+  });
+
+  it('validarAdBlue lo devuelve como aviso sin error y litros intactos', () => {
+    expect(validarAdBlue(true, 1, true)).toEqual({ litros: 1, error: null, aviso: ADBLUE_AVISO_BIDONES });
+    expect(validarAdBlue(true, 10, true).aviso).toBeNull();
   });
 });
 

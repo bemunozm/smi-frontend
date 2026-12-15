@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup, screen, within } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { ROLES, type Role } from '../types/roles';
@@ -48,5 +48,35 @@ describe('Sidebar — menú agrupado por secciones', () => {
       .map((link) => link.textContent);
     expect(links).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
     expect(within(nav).queryByTestId('seccion-Reportes')).toBeNull();
+  });
+});
+
+describe('Sidebar — ordenar menú', () => {
+  const linksText = () =>
+    within(screen.getByRole('navigation'))
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+
+  it('«Ordenar menú» muestra asas de arrastre por ítem y todas las secciones como zonas donde soltar', () => {
+    renderSidebar(ROLES.MANTENEDOR);
+    expect(linksText()).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
+    expect(within(screen.getByRole('navigation')).queryByTestId('seccion-Reportes')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar menú' }));
+    expect(screen.getByRole('button', { name: 'Arrastrar Equipos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Arrastrar Notificaciones' })).toBeTruthy();
+    // Reportes está vacía para este rol pero aparece como zona donde soltar.
+    expect(screen.getByTestId('seccion-Reportes')).toBeTruthy();
+    expect(screen.getByRole('grid', { name: 'Ítems de Reportes' })).toBeTruthy();
+    expect(screen.getByText('Suelta aquí')).toBeTruthy();
+  });
+
+  it('«Restablecer orden» y «Listo» vuelven al menú normal con el orden por defecto', () => {
+    renderSidebar(ROLES.MANTENEDOR);
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar menú' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restablecer orden' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+    expect(linksText()).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
+    expect(within(screen.getByRole('navigation')).queryByTestId('seccion-Reportes')).toBeNull();
   });
 });

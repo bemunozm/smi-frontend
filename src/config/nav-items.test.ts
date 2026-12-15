@@ -18,7 +18,7 @@ describe('NAV_ITEMS', () => {
     const labelsDe = (seccion: string) =>
       NAV_ITEMS.filter((item) => item.seccion === seccion).map((item) => item.label);
 
-    expect(labelsDe('Administración')).toEqual(['Dashboard', 'Equipos', 'Inventario', 'Mi camioneta', 'Empresas externas']);
+    expect(labelsDe('Administración')).toEqual(['Dashboard', 'Equipos', 'Inventario', 'Mantenciones', 'Mi camioneta']);
     expect(labelsDe('Reportes')).toEqual([
       'Informe diario equipos',
       'Chequeos diarios',
@@ -27,11 +27,10 @@ describe('NAV_ITEMS', () => {
       'Report',
       'Report supervisor temporal',
       'Cargas de combustible',
-      'Mantenciones',
       'Asistencia',
       'Registro de actividad',
     ]);
-    expect(labelsDe('Usuarios')).toEqual(['Operadores', 'Usuarios', 'Notificaciones']);
+    expect(labelsDe('Usuarios')).toEqual(['Operadores', 'Usuarios', 'Empresas externas', 'Notificaciones']);
   });
 
   it('el Dashboard (`/`) es de ADMIN y SECRETARIA: el resto consumiría 403 de /api/dashboard/*', () => {
@@ -39,12 +38,13 @@ describe('NAV_ITEMS', () => {
     expect(dashboard?.roles).toEqual([ROLES.ADMIN, ROLES.SECRETARIA]);
   });
 
-  it('SECRETARIA ve el dashboard, Equipos, Inventario, los diez reportes del administrador y notificaciones', () => {
+  it('SECRETARIA ve el dashboard, Equipos, Inventario, los nueve reportes del administrador y notificaciones', () => {
     const suyos = NAV_ITEMS.filter((item) => item.roles.includes(ROLES.SECRETARIA)).map((item) => item.to);
     expect(suyos).toEqual([
       '/',
       '/equipos',
       '/inventario',
+      '/mantenciones',
       '/reportes',
       '/chequeos-diarios',
       '/reportes-diarios',
@@ -52,7 +52,6 @@ describe('NAV_ITEMS', () => {
       '/trabajos-extra',
       '/informes-temporales',
       '/cargas-combustible',
-      '/mantenciones',
       '/asistencia',
       '/registro-actividad',
       '/notificaciones',

@@ -55,6 +55,7 @@ import { NUM_CL, NUM_CL_1, formatDia } from '../lib/dashboard-format';
 import { mesValue, opcionesMes, rangoDeMes, rangoSemanas } from '../lib/dashboard-rango';
 import { fromDateOnly, toDateOnly } from '../lib/turno';
 import { horasSemanales } from '../lib/horas-semanales';
+import { currentMonthKey, groupTrabajosByMonth, monthKeyLabel } from '../lib/trabajos-extra-mensual';
 
 /**
  * Specs compartidas por los 3 gráficos (Recharts) — ejes recesivos (hairline,
@@ -270,12 +271,22 @@ function KpiCardSkeleton() {
   );
 }
 
-/** ← Terreno (real): horas máquina acumuladas de TODOS los trabajos
- * extraordinarios. El popup lista los 10 más recientes; «Ver todo» abre la
- * vista del administrador (`/trabajos-extra`) con sus filtros. */
+/** ← Terreno (real): horas máquina de los trabajos extraordinarios del MES
+ * ACTUAL (día local de `fecha`). El popup desglosa por mes (el actual primero)
+ * y cada mes se despliega para ver sus trabajos; «Ver todo» abre la vista del
+ * administrador (`/trabajos-extra`) con sus filtros. */
 function TrabajosExtraKpiCard() {
   const { data, isPending, isError, error } = useTrabajosExtraList();
   const [abierto, setAbierto] = useState(false);
+  const mesActual = currentMonthKey();
+  const [expandidos, setExpandidos] = useState<ReadonlySet<string>>(() => new Set([mesActual]));
+  // Un report NULO (papel anulado) no es trabajo: lo descarta la agrupación.
+  const meses = useMemo(() => {
+    const grupos = groupTrabajosByMonth(data ?? []);
+    return grupos.some((g) => g.monthKey === mesActual)
+      ? grupos
+      : [{ monthKey: mesActual, horas: 0, count: 0, trabajos: [] }, ...grupos];
+  }, [data, mesActual]);
 
   if (isPending) return <KpiCardSkeleton />;
 
@@ -291,49 +302,78 @@ function TrabajosExtraKpiCard() {
     );
   }
 
-  // Un report NULO (papel anulado) no es trabajo: ni horas ni conteo.
-  const trabajos = (data ?? []).filter((t) => !t.nulo);
-  const totalHoras = trabajos.reduce((acc, t) => acc + t.totalHoras, 0);
-  const recientes = [...trabajos].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 10);
+  const actual = meses.find((g) => g.monthKey === mesActual);
+  const horasMes = actual?.horas ?? 0;
+  const countMes = actual?.count ?? 0;
+  const alternar = (key: string) =>
+    setExpandidos((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   return (
     <>
       <KpiCard
-        hint={`${NUM_CL.format(trabajos.length)} ${trabajos.length === 1 ? 'trabajo registrado' : 'trabajos registrados'}`}
+        hint={`${monthKeyLabel(mesActual)} · ${NUM_CL.format(countMes)} ${countMes === 1 ? 'trabajo' : 'trabajos'}`}
         ariaLabel="Ver trabajos extraordinarios recientes"
         label="HM Trabajos extraordinarios"
         onOpen={() => setAbierto(true)}
-        value={`${NUM_CL_1.format(totalHoras)} h`}
+        value={`${NUM_CL_1.format(horasMes)} h`}
       />
       <KpiDetailModal
         isOpen={abierto}
         onOpenChange={setAbierto}
-        title="Trabajos extraordinarios recientes"
+        title="Trabajos extraordinarios por mes"
         verTodoTo="/trabajos-extra"
       >
-        {recientes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No hay trabajos extraordinarios registrados.</p>
-        ) : (
-          recientes.map((t) => (
-            <div
-              className="flex flex-wrap items-center gap-2 border-t border-border py-2.5 first:border-t-0 first:pt-0"
-              data-testid={`kpi-trabajo-${t.id}`}
-              key={t.id}
-            >
-              <span className="font-mono text-sm text-foreground">{t.equipo?.internalCode ?? '—'}</span>
-              <span className="text-xs text-muted-foreground">
-                {formatFecha(t.fecha)} · {turnoLabel(t.turno)} · {t.faena}
-              </span>
-              <span className="ms-auto font-mono text-sm font-semibold text-foreground">
-                {NUM_CL_1.format(t.totalHoras)} h
-              </span>
+        {meses.map((mes) => {
+          const abiertoMes = expandidos.has(mes.monthKey);
+          return (
+            <div className="border-t border-border first:border-t-0" key={mes.monthKey}>
+              <button
+                aria-expanded={abiertoMes}
+                className="flex w-full items-center gap-2 py-2.5 text-start"
+                onClick={() => alternar(mes.monthKey)}
+                type="button"
+              >
+                <span aria-hidden="true" className="text-xs text-muted-foreground">
+                  {abiertoMes ? '▾' : '▸'}
+                </span>
+                <span className="text-sm font-semibold text-foreground">{monthKeyLabel(mes.monthKey)}</span>
+                <span className="text-xs text-muted-foreground">
+                  {NUM_CL.format(mes.count)} {mes.count === 1 ? 'trabajo' : 'trabajos'}
+                </span>
+                <span className="ms-auto font-mono text-sm font-semibold text-foreground">
+                  {NUM_CL_1.format(mes.horas)} h
+                </span>
+              </button>
+              {abiertoMes ? (
+                <div className="pb-2 ps-5">
+                  {mes.trabajos.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">Sin trabajos este mes.</p>
+                  ) : (
+                    mes.trabajos.map((t) => (
+                      <div
+                        className="flex flex-wrap items-center gap-2 py-1.5"
+                        data-testid={`kpi-trabajo-${t.id}`}
+                        key={t.id}
+                      >
+                        <span className="font-mono text-sm text-foreground">{t.equipo?.internalCode ?? '—'}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatFecha(t.fecha)} · {turnoLabel(t.turno)} · {t.faena}
+                        </span>
+                        <span className="ms-auto font-mono text-sm text-foreground">
+                          {NUM_CL_1.format(t.totalHoras)} h
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
             </div>
-          ))
-        )}
-        {trabajos.length > recientes.length ? (
-          <p className="mt-3 text-xs text-muted-foreground">
-            Mostrando los {recientes.length} más recientes de {NUM_CL.format(trabajos.length)}.
-          </p>
-        ) : null}
+          );
+        })}
       </KpiDetailModal>
     </>
   );

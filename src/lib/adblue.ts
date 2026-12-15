@@ -10,6 +10,22 @@ export const ADBLUE_ESTANQUE_LITROS = 30;
 /** Ayuda bajo el campo de litros mientras el valor no pasa del estanque. */
 export const ADBLUE_NOTA_ESTANQUE = `Los cargadores SEM 3, 4, 5 y 6 tienen estanque de ${ADBLUE_ESTANQUE_LITROS} L y gastan cerca de 1 L por hora.`;
 
+/** Textos del campo de AdBlue: los operadores escribían «1» (un bidón) en vez de 10 litros. */
+export const ADBLUE_LABEL = 'Litros de AdBlue cargados';
+export const ADBLUE_PLACEHOLDER = 'Ej: 10';
+export const ADBLUE_HINT = 'Escribe los litros, no la cantidad de bidones.';
+
+/** Bajo este valor (y > 0) se pregunta «¿son litros?»: un bidón no es un litro. */
+export const ADBLUE_LITROS_SOSPECHOSOS = 5;
+export const ADBLUE_AVISO_BIDONES =
+  '¿Son litros? 1 bidón no es 1 litro: si cargaste bidones, multiplica por los litros de cada bidón.';
+
+/** Aviso (no bloqueante) cuando el valor es > 0 y < 5: probablemente son bidones, no litros. */
+export function avisoAdBlueBidones(litros: number | null | undefined): string | null {
+  if (litros == null || !Number.isFinite(litros)) return null;
+  return litros > 0 && litros < ADBLUE_LITROS_SOSPECHOSOS ? ADBLUE_AVISO_BIDONES : null;
+}
+
 export interface ResultadoAdBlue {
   /** Litros ya parseados — `null` cuando no se cargó AdBlue o el valor no sirve. */
   litros: number | null;
@@ -33,10 +49,11 @@ export function validarAdBlue(adBlue: boolean, litros: number | null, tocado: bo
   return {
     litros,
     error: null,
+    // Los dos avisos son excluyentes (muy poco / más que el estanque).
     aviso:
       litros > ADBLUE_ESTANQUE_LITROS
         ? `Es más de lo que cabe en un estanque de ${ADBLUE_ESTANQUE_LITROS} L: revisa el dato.`
-        : null,
+        : avisoAdBlueBidones(litros),
   };
 }
 
