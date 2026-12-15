@@ -1,17 +1,30 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { CierreTemporalForm } from './CierreTemporalForm';
 import { DomainError } from '../../lib/api-error';
 import type { TarjetaTemporal } from '../../lib/informe-temporal';
+import { llenarReportEnPapel } from '../../test/foto-report';
+import { mockObjectUrls } from '../../test/object-url';
 
-const { mutateAsyncMock } = vi.hoisted(() => ({ mutateAsyncMock: vi.fn() }));
+const { mutateAsyncMock, ocupadoMock } = vi.hoisted(() => ({
+  mutateAsyncMock: vi.fn(),
+  ocupadoMock: vi.fn<(n: number | null) => { ocupado: boolean | null }>(() => ({
+    ocupado: null,
+  })),
+}));
 
 vi.mock('../../hooks/useInformesTemporales', () => ({
-  useCrearInformeTemporal: () => ({ mutateAsync: mutateAsyncMock, isPending: false }),
+  useCrearInformeTemporal: () => ({
+    mutateAsync: mutateAsyncMock,
+    isPending: false,
+  }),
+  useNumeroInformeOcupado: (n: number | null) => ocupadoMock(n),
 }));
-vi.mock('../../hooks/useOperators', () => ({ useOperators: () => ({ data: [], isPending: false }) }));
+vi.mock('../../hooks/useOperators', () => ({
+  useOperators: () => ({ data: [], isPending: false }),
+}));
 vi.mock('../../api/OcrAPI', () => ({ fuelReadingOcr: vi.fn() }));
 vi.mock('@heroui/react', async (original) => ({
   ...(await original<typeof import('@heroui/react')>()),
@@ -21,11 +34,25 @@ vi.mock('@heroui/react', async (original) => ({
 const INFORME_ID = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
 
 const TARJETAS: TarjetaTemporal[] = [
-  { id: 'c1', equipoId: 'e1', codigo: 'CA-003', nombre: 'Cargador SEM 656F', liviano: false, inicial: 1200 },
-  { id: 'c2', equipoId: 'e2', codigo: 'CM-001', nombre: 'Camioneta Toyota Hilux', liviano: true, inicial: 45120 },
+  {
+    id: 'c1',
+    equipoId: 'e1',
+    codigo: 'CA-003',
+    nombre: 'Cargador SEM 656F',
+    liviano: false,
+    inicial: 1200,
+  },
+  {
+    id: 'c2',
+    equipoId: 'e2',
+    codigo: 'CM-001',
+    nombre: 'Camioneta Toyota Hilux',
+    liviano: true,
+    inicial: 45120,
+  },
 ];
 
-function renderForm(onEnviado = vi.fn()) {
+function renderForm(onEnviado = vi.fn(), numerosConocidos: number[] = []) {
   const queryClient = new QueryClient();
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
   render(
@@ -35,6 +62,7 @@ function renderForm(onEnviado = vi.fn()) {
         tarjetas={TARJETAS}
         supervisorNombre="Pedro Soto"
         onEnviado={onEnviado}
+        numerosConocidos={numerosConocidos}
       />
     </QueryClientProvider>,
   );
@@ -43,13 +71,25 @@ function renderForm(onEnviado = vi.fn()) {
 
 function llenarMinimo() {
   const fila1 = screen.getByRole('group', { name: /CA-003/ });
-  fireEvent.change(within(fila1).getByLabelText(/Horómetro final/), { target: { value: '1210' } });
+  fireEvent.change(within(fila1).getByLabelText(/Horómetro final/), {
+    target: { value: '1210' },
+  });
   const fila2 = screen.getByRole('group', { name: /CM-001/ });
-  fireEvent.change(within(fila2).getByLabelText(/Kilometraje final/), { target: { value: '45200' } });
-  fireEvent.change(screen.getByLabelText(/Actividad realizada 1/), { target: { value: 'Limpieza de cancha' } });
+  fireEvent.change(within(fila2).getByLabelText(/Kilometraje final/), {
+    target: { value: '45200' },
+  });
+  fireEvent.change(screen.getByLabelText(/Actividad realizada 1/), {
+    target: { value: 'Limpieza de cancha' },
+  });
 }
 
+let restaurarUrls = () => {};
+beforeEach(() => {
+  restaurarUrls = mockObjectUrls();
+});
+
 afterEach(() => {
+  restaurarUrls();
   cleanup();
   vi.clearAllMocks();
 });
@@ -84,12 +124,18 @@ describe('CierreTemporalForm', () => {
     expect(onCambiosChange).toHaveBeenLastCalledWith(false);
 
     const fila = screen.getByRole('group', { name: /CA-003/ });
-    fireEvent.change(within(fila).getByLabelText(/Horómetro final/), { target: { value: '1210' } });
+    fireEvent.change(within(fila).getByLabelText(/Horómetro final/), {
+      target: { value: '1210' },
+    });
     expect(onCambiosChange).toHaveBeenLastCalledWith(true);
-    fireEvent.change(within(fila).getByLabelText(/Horómetro final/), { target: { value: '' } });
+    fireEvent.change(within(fila).getByLabelText(/Horómetro final/), {
+      target: { value: '' },
+    });
     expect(onCambiosChange).toHaveBeenLastCalledWith(false);
 
-    fireEvent.change(screen.getByLabelText(/Observaciones/), { target: { value: 'Lluvia' } });
+    fireEvent.change(screen.getByLabelText(/Observaciones/), {
+      target: { value: 'Lluvia' },
+    });
     expect(onCambiosChange).toHaveBeenLastCalledWith(true);
   });
 
@@ -104,6 +150,7 @@ describe('CierreTemporalForm', () => {
     mutateAsyncMock.mockResolvedValue({ status: 'sent', data: null });
     const { onEnviado } = renderForm();
     llenarMinimo();
+    await llenarReportEnPapel();
     fireEvent.click(screen.getByRole('button', { name: 'Escribir nombre en actividad 1' }));
     fireEvent.change(screen.getByLabelText('Nombre de la persona 1 de la actividad 1'), {
       target: { value: 'Juan Pérez' },
@@ -112,7 +159,9 @@ describe('CierreTemporalForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Enviar informe/ }));
 
     await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledTimes(1));
-    const { informe, fotos } = mutateAsyncMock.mock.calls[0]![0];
+    const { informe, fotos, fotoReport } = mutateAsyncMock.mock.calls[0]![0];
+    expect(informe.numero).toBe(4521);
+    expect(fotoReport).toBeInstanceOf(File);
     expect(informe).toMatchObject({
       actividad1: 'Limpieza de cancha',
       supervisorResponsable1: 'Pedro Soto',
@@ -120,8 +169,16 @@ describe('CierreTemporalForm', () => {
     });
     expect(informe.id).toBe(INFORME_ID);
     expect(informe.cierres).toHaveLength(2);
-    expect(informe.cierres[0]).toMatchObject({ cardId: 'c1', valorFinal: 1210, fuelLiters: 0 });
-    expect(informe.cierres[1]).toMatchObject({ cardId: 'c2', valorFinal: 45200, fuelLiters: 0 });
+    expect(informe.cierres[0]).toMatchObject({
+      cardId: 'c1',
+      valorFinal: 1210,
+      fuelLiters: 0,
+    });
+    expect(informe.cierres[1]).toMatchObject({
+      cardId: 'c2',
+      valorFinal: 45200,
+      fuelLiters: 0,
+    });
     expect(informe.cierres[0].closeClientId).not.toBe(informe.cierres[1].closeClientId);
     expect(fotos).toEqual({});
     await waitFor(() => expect(onEnviado).toHaveBeenCalledTimes(1));
@@ -136,6 +193,7 @@ describe('CierreTemporalForm', () => {
     );
     const { onEnviado, invalidate } = renderForm();
     llenarMinimo();
+    await llenarReportEnPapel();
     fireEvent.click(screen.getByRole('button', { name: /Enviar informe/ }));
 
     expect(await screen.findByText('Hay tarjetas abiertas que no están en el informe.')).toBeTruthy();
@@ -152,5 +210,56 @@ describe('CierreTemporalForm', () => {
       primero.cierres.map((c: { closeClientId: string }) => c.closeClientId),
     );
     await waitFor(() => expect(onEnviado).toHaveBeenCalledTimes(1));
+  });
+
+  it('sin N° ni foto del report no envía y lo dice', async () => {
+    renderForm();
+    llenarMinimo();
+    fireEvent.click(screen.getByRole('button', { name: /Enviar informe/ }));
+    expect(await screen.findByText('Escribe el N° del report en papel.')).toBeTruthy();
+    expect(screen.getByText('Falta la foto del report en papel.')).toBeTruthy();
+    expect(mutateAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it('muestra el título, la pista y la guía de la foto del report, distinta de la del surtidor', () => {
+    renderForm();
+    expect(screen.getByText('El número impreso en la boleta del report en papel.')).toBeTruthy();
+    const grupo = screen.getByRole('group', {
+      name: 'Foto del report en papel',
+    });
+    expect(within(grupo).getByText(/No es la foto del surtidor ni del combustible/)).toBeTruthy();
+    expect(screen.getAllByText('Foto del surtidor').length).toBeGreaterThan(0);
+  });
+
+  it('un N° ya registrado se avisa apenas se escribe y bloquea el envío', async () => {
+    renderForm(vi.fn(), [4521]);
+    llenarMinimo();
+    await llenarReportEnPapel('4521');
+    expect(screen.getByText('El N° 4521 ya está registrado en otro informe.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Enviar informe/ }));
+    expect(mutateAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it('un N° ocupado según el servidor bloquea el envío', async () => {
+    ocupadoMock.mockReturnValue({ ocupado: true });
+    renderForm();
+    llenarMinimo();
+    await llenarReportEnPapel('77');
+    expect(screen.getByText('El N° 77 ya está registrado en otro informe.')).toBeTruthy();
+    ocupadoMock.mockReturnValue({ ocupado: null });
+  });
+
+  it('un 409 NUMERO_EN_USO del servidor se ve en el formulario', async () => {
+    mutateAsyncMock.mockRejectedValueOnce(
+      new DomainError('El N° de informe 4521 ya está registrado (Ana, 20 de noviembre).', {
+        code: 'NUMERO_EN_USO',
+        status: 409,
+      }),
+    );
+    renderForm();
+    llenarMinimo();
+    await llenarReportEnPapel();
+    fireEvent.click(screen.getByRole('button', { name: /Enviar informe/ }));
+    expect(await screen.findByText(/El N° de informe 4521 ya está registrado/)).toBeTruthy();
   });
 });

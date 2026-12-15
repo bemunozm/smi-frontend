@@ -279,6 +279,7 @@ export function SupervisorTemporalView() {
           onCerrar={pedirCerrarFormulario}
         >
           <CierreTemporalForm
+            numerosConocidos={numerosConocidos}
             informeId={sesionCierre.informeId}
             tarjetas={abiertas}
             supervisorNombre={nombre}

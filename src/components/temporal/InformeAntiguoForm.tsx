@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowRight } from 'lucide-react';
 
 import { EquiposRegistradosCampos, filaEquipoVacia } from './EquiposRegistradosCampos';
 import { PersonalActividad, type LineaPersonal } from './PersonalActividad';
-import { FotoRespaldoField } from '../flota/FotoRespaldoField';
+import { FotoReportPapelField } from './FotoReportPapelField';
 import { DateField } from '../terreno/DateField';
 import { Boton, Campo, Input, Label, Segmentado, Selector, Textarea } from '../terreno/ui';
 import { useCrearInformeAntiguo, useNumeroInformeOcupado } from '../../hooks/useInformesTemporales';
@@ -32,7 +32,7 @@ const haceUnAnio = () => {
  * pasada, digitalizado después. A diferencia del cierre, NO tiene tarjetas:
  * el N° es el del papel (tiene que estar libre), la fecha es la del papel y
  * los equipos se escriben a mano — no abren ni cierran nada ni mueven
- * contadores. La foto del report es opcional.
+ * contadores. La foto de la boleta del report es obligatoria.
  *
  * Lo usan el supervisor temporal (queda a su nombre) y la oficina
  * (`oficina`: elige de qué supervisor temporal es). Va por la cola como el
@@ -96,6 +96,7 @@ export function InformeAntiguoForm({
     exigirSupervisor: oficina,
     hoy,
     desde: haceUnAnio(),
+    tieneFoto: foto.file != null,
   });
   const [intentado, setIntentado] = useState(false);
   // Un N° repetido se avisa apenas se escribe (bloquea el envío); el resto, al intentar.
@@ -167,7 +168,12 @@ export function InformeAntiguoForm({
         </Campo>
       )}
 
-      <Campo label="N° del informe" requerido hint="El número impreso en el informe en papel." error={visibles.numero}>
+      <Campo
+        label="N° de report"
+        requerido
+        hint="El número impreso en la boleta del report en papel."
+        error={visibles.numero}
+      >
         <Input entero value={datos.numero} maxLength={7} onChange={(e) => cambiar('numero', e.target.value)} />
       </Campo>
 
@@ -239,19 +245,7 @@ export function InformeAntiguoForm({
         <Input value={datos.supervisor2} maxLength={120} onChange={(e) => cambiar('supervisor2', e.target.value)} />
       </Campo>
 
-      <FotoRespaldoField
-        file={foto.file}
-        isReadingPhoto={foto.isReadingPhoto}
-        captureDate={foto.captureDate}
-        onSelect={(file) => void foto.handleSelectPhoto(file)}
-        onClear={foto.handleClearPhoto}
-        requerida={false}
-        registroAnterior
-        guia="Encuadra el informe completo, legible y con el N° a la vista."
-        title="Foto del informe en papel"
-        subtitle="Opcional: queda como respaldo del informe."
-        staleQuestion="¿Es la foto de este informe?"
-      />
+      <FotoReportPapelField foto={foto} error={visibles.fotoReport} />
 
       <Boton ancho onClick={() => void enviar()} disabled={crear.isPending || foto.isReadingPhoto}>
         {crear.isPending ? 'Subiendo informe…' : 'Subir informe'} <ArrowRight className="size-[19px]" />

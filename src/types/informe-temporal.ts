@@ -34,6 +34,11 @@ export type CierreTemporalInput = Omit<CloseShiftCardInput, 'shiftDate' | 'shift
  */
 export type CreateInformeTemporalInput = {
   id: string;
+  /** N° del report en papel (el formulario del cierre lo exige; opcional en el
+   * backend por compatibilidad). Tiene que estar libre: 409 `NUMERO_EN_USO`. */
+  numero?: number;
+  /** Foto del report en papel: la pone el replay al subir el archivo `fotoKey`. */
+  fotoKey?: string;
   /** `YYYY-MM-DD`. */
   fecha: string;
   turno: ShiftType;
@@ -57,10 +62,9 @@ export type EquipoRegistradoInput = { equipoId: string; inicial: number; final: 
  * supervisor temporal pertenece). La foto del report viaja como archivo de la
  * operación (`fotoKey` lo pone el replay al subirla).
  */
-export type CreateInformeAntiguoInput = Omit<CreateInformeTemporalInput, 'cierres'> & {
+export type CreateInformeAntiguoInput = Omit<CreateInformeTemporalInput, 'cierres' | 'numero'> & {
   numero: number;
   supervisorId?: string;
-  fotoKey?: string;
   equipos: EquipoRegistradoInput[];
 };
 

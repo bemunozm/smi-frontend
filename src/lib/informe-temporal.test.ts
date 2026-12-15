@@ -26,6 +26,8 @@ function fila(overrides: Partial<FilaCierreForm> = {}): FilaCierreForm {
 
 function form(overrides: Partial<InformeTemporalForm> = {}): InformeTemporalForm {
   return {
+    numero: '4521',
+    fotoReport: new File(['x'], 'report.jpg', { type: 'image/jpeg' }),
     fecha: '2026-11-24',
     turno: 'DIURNO',
     actividad1: 'Limpieza de cancha',
@@ -45,6 +47,26 @@ const persona = (nombre: string) => ({ operatorId: null, nombre });
 describe('validarInformeTemporal', () => {
   it('un formulario completo no tiene errores', () => {
     expect(validarInformeTemporal(form())).toEqual({});
+  });
+
+  it('exige el N° del report en papel, entero y libre', () => {
+    expect(validarInformeTemporal(form({ numero: '' }))).toHaveProperty('numero');
+    expect(validarInformeTemporal(form({ numero: '12a' }))).toHaveProperty('numero');
+    expect(validarInformeTemporal(form({ numero: '0' }))).toHaveProperty('numero');
+    expect(
+      validarInformeTemporal(form({ numero: '4521' }), {
+        numerosTomados: new Set([4521]),
+      }).numero,
+    ).toMatch(/ya está registrado/);
+    expect(
+      validarInformeTemporal(form({ numero: '4521' }), {
+        numerosTomados: new Set([1]),
+      }),
+    ).toEqual({});
+  });
+
+  it('exige la foto del report en papel', () => {
+    expect(validarInformeTemporal(form({ fotoReport: null }))).toHaveProperty('fotoReport');
   });
 
   it('exige la actividad 1', () => {
@@ -94,6 +116,18 @@ describe('validarInformeTemporal', () => {
 });
 
 describe('armarInformeTemporal', () => {
+  it('manda el N° del report como entero y devuelve su foto', () => {
+    const fotoReport = new File(['x'], 'report.jpg', { type: 'image/jpeg' });
+    const res = armarInformeTemporal(form({ numero: ' 4521 ', fotoReport }), {
+      id: 'inf-1',
+      closeClientIdDe: (c) => c,
+      ahora: new Date('2026-11-24T18:00:00.000Z'),
+    });
+    expect(res.informe.numero).toBe(4521);
+    expect(res.informe.fotoKey).toBeUndefined();
+    expect(res.fotoReport).toBe(fotoReport);
+  });
+
   it('arma un cierre por tarjeta con su closeClientId y separa las fotos', () => {
     const foto = new File(['x'], 'surtidor.jpg', { type: 'image/jpeg' });
     const { informe, fotos } = armarInformeTemporal(
@@ -103,11 +137,25 @@ describe('armarInformeTemporal', () => {
         personal2: [persona(' Ana ')],
         observaciones: '  ',
         cierres: [
-          fila({ litros: '48,493', foto, fotoCapturada: new Date('2026-11-24T17:00:00.000Z') }),
-          fila({ cardId: 'c2', liviano: true, final: '45200', adBlue: true, adBlueLitros: '5' }),
+          fila({
+            litros: '48,493',
+            foto,
+            fotoCapturada: new Date('2026-11-24T17:00:00.000Z'),
+          }),
+          fila({
+            cardId: 'c2',
+            liviano: true,
+            final: '45200',
+            adBlue: true,
+            adBlueLitros: '5',
+          }),
         ],
       }),
-      { id: 'inf-1', closeClientIdDe: (cardId) => `cc-${cardId}`, ahora: new Date('2026-11-24T18:00:00.000Z') },
+      {
+        id: 'inf-1',
+        closeClientIdDe: (cardId) => `cc-${cardId}`,
+        ahora: new Date('2026-11-24T18:00:00.000Z'),
+      },
     );
     expect(informe).toMatchObject({
       id: 'inf-1',
@@ -154,7 +202,11 @@ describe('cardIdsEnInformePendiente', () => {
         endpoint: 'informeTemporal.create',
         body: { cierres: [{ cardId: 'c1' }, { cardId: 'c2' }] },
       },
-      { type: 'httpWrite', endpoint: 'shiftCard.edit', body: { cierres: [{ cardId: 'x' }] } },
+      {
+        type: 'httpWrite',
+        endpoint: 'shiftCard.edit',
+        body: { cierres: [{ cardId: 'x' }] },
+      },
       { type: 'openCard', id: 'c3' },
     ] as unknown as OutboxOp[];
     expect([...cardIdsEnInformePendiente(ops)]).toEqual(['c1', 'c2']);
@@ -162,8 +214,16 @@ describe('cardIdsEnInformePendiente', () => {
 
   it('no cuenta el informe del formulario abierto (excluirInformeId)', () => {
     const ops = [
-      { type: 'httpWrite', endpoint: 'informeTemporal.create', body: { id: 'abierto', cierres: [{ cardId: 'c1' }] } },
-      { type: 'httpWrite', endpoint: 'informeTemporal.create', body: { id: 'otro', cierres: [{ cardId: 'c2' }] } },
+      {
+        type: 'httpWrite',
+        endpoint: 'informeTemporal.create',
+        body: { id: 'abierto', cierres: [{ cardId: 'c1' }] },
+      },
+      {
+        type: 'httpWrite',
+        endpoint: 'informeTemporal.create',
+        body: { id: 'otro', cierres: [{ cardId: 'c2' }] },
+      },
     ] as unknown as OutboxOp[];
     expect([...cardIdsEnInformePendiente(ops, 'abierto')]).toEqual(['c2']);
   });

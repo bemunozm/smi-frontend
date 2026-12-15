@@ -52,6 +52,8 @@ export interface CrearInformeTemporalVars {
   informe: CreateInformeTemporalInput;
   /** Foto del surtidor de cada tarjeta que la lleva, por `cardId`. */
   fotos?: Readonly<Record<string, File | null | undefined>>;
+  /** Foto de la boleta del report en papel (archivo `fotoKey` de la operación). */
+  fotoReport?: File | null;
 }
 
 /** El cierre tal como lo acepta el informe: sin el turno de quien cierra (el
@@ -79,14 +81,17 @@ export function useCrearInformeTemporal() {
   return useQueuedMutation<'informeTemporal.create', CrearInformeTemporalVars>({
     endpoint: 'informeTemporal.create',
     userId: user?.id,
-    build: ({ informe, fotos = {} }) => {
+    build: ({ informe, fotos = {}, fotoReport }) => {
       const files = informe.cierres.flatMap((cierre, i) => {
         const file = fotos[cierre.cardId];
         return file ? [{ field: `cierres.${i}.tmpPhotoKey`, file }] : [];
       });
+      if (fotoReport) files.push({ field: 'fotoKey', file: fotoReport });
+      const body: CreateInformeTemporalInput = { ...informe, cierres: informe.cierres.map(cierreSinTurno) };
+      delete body.fotoKey;
       return {
         params: {},
-        body: { ...informe, cierres: informe.cierres.map(cierreSinTurno) },
+        body,
         ...(files.length > 0 ? { files } : {}),
       };
     },
