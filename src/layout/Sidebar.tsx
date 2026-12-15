@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Button } from '@heroui/react';
+import { ArrowUpDown, GripVertical, RotateCcw } from 'lucide-react';
 import { DropIndicator, GridList, GridListItem, useDragAndDrop, type DropItem, type Key } from 'react-aria-components';
 
 import { useUiStore } from '../store/ui';
@@ -70,21 +71,24 @@ export function Sidebar({ role }: SidebarProps) {
         </div>
 
         <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-3">
-          {visibleItems.length > 0 ? (
-            <div className="flex items-center justify-between gap-2 px-1">
-              <Button
-                aria-pressed={ordenando}
-                onPress={() => setOrdenando((prev) => !prev)}
-                size="sm"
-                variant={ordenando ? 'secondary' : 'tertiary'}
-              >
-                {ordenando ? 'Listo' : 'Ordenar menú'}
-              </Button>
-              {ordenando ? (
-                <Button onPress={reset} size="sm" variant="tertiary">
+          {/* Modo ordenar: franja compacta con la instrucción y las acciones.
+              Fuera de él, la entrada es solo el ícono junto al primer título
+              (ver abajo) — un botón de 48px arriba del menú se veía pesado. */}
+          {ordenando ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-secondary px-3 py-2.5">
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <GripVertical aria-hidden className="size-3.5 shrink-0" />
+                Arrastra los módulos para ordenarlos.
+              </span>
+              <div className="flex items-center justify-end gap-1.5">
+                <Button className="h-8 px-2.5 text-xs" onPress={reset} size="sm" variant="ghost">
+                  <RotateCcw aria-hidden className="size-3.5" />
                   Restablecer orden
                 </Button>
-              ) : null}
+                <Button className="h-8 px-3 text-xs" onPress={() => setOrdenando(false)} size="sm" variant="primary">
+                  Listo
+                </Button>
+              </div>
             </div>
           ) : null}
           {/* Agrupado por sección; una sección sin items visibles para el rol
@@ -96,12 +100,26 @@ export function Sidebar({ role }: SidebarProps) {
               className={`flex flex-col gap-1 ${indice > 0 ? 'border-t border-border pt-4' : ''}`}
               key={seccion}
             >
-              <span
-                className="px-3 pb-1 text-[10.5px] font-bold tracking-[0.14em] text-(--eyebrow-color) uppercase"
-                data-testid={`seccion-${seccion}`}
-              >
-                {seccion}
-              </span>
+              <div className="flex items-center justify-between gap-2 pr-1">
+                <span
+                  className="px-3 pb-1 text-[10.5px] font-bold tracking-[0.14em] text-(--eyebrow-color) uppercase"
+                  data-testid={`seccion-${seccion}`}
+                >
+                  {seccion}
+                </span>
+                {indice === 0 && !ordenando && visibleItems.length > 0 ? (
+                  <Button
+                    isIconOnly
+                    aria-label="Ordenar menú"
+                    className="size-7 min-w-0 text-(--eyebrow-color) hover:text-foreground"
+                    onPress={() => setOrdenando(true)}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    <ArrowUpDown aria-hidden className="size-3.5" />
+                  </Button>
+                ) : null}
+              </div>
               {ordenando ? (
                 <OrdenarSeccion items={items} layout={layout} onChange={setOrder} seccion={seccion} />
               ) : (
