@@ -537,17 +537,24 @@ function applyReportToCache(cardIds: readonly string[], report: ShiftReportRespo
     return old.map((card) => {
       if (!card.shift || !turnos.has(card.shift.id)) return card;
       const yaEsta = card.shift.exitReports.some((r) => r.id === report.id);
-      const exitReports = yaEsta
-        ? card.shift.exitReports
-        : [
-            ...card.shift.exitReports,
-            {
-              id: report.id,
-              requestedAt: report.requestedAt,
-              cardCount: report.cardCount,
-              emailStatus: report.emailStatus,
-            },
-          ];
+      const entrada = {
+        id: report.id,
+        requestedAt: report.requestedAt,
+        cardCount: report.cardCount,
+        emailStatus: report.emailStatus,
+        ...(report.sendCount !== undefined ? { sendCount: report.sendCount } : {}),
+        ...(report.updatedAt !== undefined ? { updatedAt: report.updatedAt } : {}),
+      };
+      // Con `outcome` (backend nuevo) es un upsert real: un reenvío actualiza el
+      // reporte del turno y su `requestedAt` nuevo cubre los equipos agregados
+      // (si no, «Reenviar» seguiría ofrecido). Sin `outcome`, como antes: no pisa.
+      const exitReports = report.outcome
+        ? yaEsta
+          ? card.shift.exitReports.map((r) => (r.id === report.id ? { ...r, ...entrada } : r))
+          : [...card.shift.exitReports, entrada]
+        : yaEsta
+          ? card.shift.exitReports
+          : [...card.shift.exitReports, entrada];
       return { ...card, shift: { ...card.shift, exitReports } };
     });
   });
@@ -555,7 +562,11 @@ function applyReportToCache(cardIds: readonly string[], report: ShiftReportRespo
   // El servidor devolvió OTRO reporte (el que ya existía): estos equipos ya
   // estaban informados y no se mandó nada de nuevo. Se avisa para que el
   // supervisor no siga reenviando lo mismo.
-  if (report.id !== pedidoId) {
+  if (report.outcome === 'updated') {
+    useEngineStore.setState({
+      notice: `Se actualizó el reporte del turno con los equipos nuevos (${report.cardCount} equipos).`,
+    });
+  } else if (report.outcome === 'unchanged' || (report.outcome === undefined && report.id !== pedidoId)) {
     useEngineStore.setState({
       notice: 'Esos equipos ya estaban informados a la administración: no se envió un reporte repetido.',
     });

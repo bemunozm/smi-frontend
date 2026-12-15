@@ -1,17 +1,21 @@
 import { useMemo, useState } from 'react';
 import { AlertDialog, Button, Card, Spinner, Table } from '@heroui/react';
 import { Chip } from '../components/ui/Chip';
-import { Download, Eye, Trash2 } from 'lucide-react';
+import { MonthHeaderRow } from '../components/ui/MonthHeader';
+import { ChevronDown, ChevronUp, Download, Eye, Trash2 } from 'lucide-react';
 
 import { ShiftReportAPI } from '../api/ShiftReportAPI';
 import { RegistroTurnoModal } from '../components/reportes/RegistroTurnoModal';
 import { SortControl, type SortOption } from '../components/ui/SortControl';
 import { sortableHeader } from '../components/ui/SortableHeader';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { useMonthGroups, type MonthSection } from '../hooks/useMonthGroups';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAbrirPdfReporte, useDeleteShiftReport, useShiftReports } from '../hooks/useShiftReports';
 import { turnoLabel } from '../config/flota-colors';
 import { canDeleteShiftReport } from '../lib/permissions';
+import { isAscendingDateSort, monthKeyOfDay } from '../lib/month-groups';
+import { groupShiftReports, type ShiftReportGroup } from '../lib/shift-report-groups';
 import { sortRows, toTimestamp, type SortColumn, type TableSort } from '../lib/table-sort';
 import { fromDateOnly } from '../lib/turno';
 import type { ShiftReportListItem } from '../types/shift';
@@ -73,8 +77,46 @@ const OPCIONES_ORDEN: SortOption[] = [
   { id: 'enviado', label: 'Enviado' },
 ];
 
+/** Mes (`YYYY-MM`) del turno reportado: el día de negocio, sin pasar por Date. */
+const mesDe = (g: ShiftReportGroup): string => monthKeyOfDay(g.latest.shiftDate);
+
 /** Por defecto: el turno reportado más reciente primero. */
 const ORDEN_INICIAL: TableSort = { column: 'turnoReportado', direction: 'descending' };
+
+/** «3 envíos»: duplicados históricos o reenvíos del mismo turno. Con envíos
+ * anteriores a la vista, es el botón que los despliega debajo. */
+function ChipEnvios({
+  grupo,
+  expandido,
+  onToggle,
+}: {
+  grupo: ShiftReportGroup;
+  expandido: boolean;
+  onToggle: () => void;
+}) {
+  if (grupo.sendCount <= 1) return null;
+  const texto = `${grupo.sendCount} envíos`;
+  if (grupo.previous.length === 0) {
+    return (
+      <Chip color="default" size="sm" variant="soft">
+        {texto}
+      </Chip>
+    );
+  }
+  const Icon = expandido ? ChevronUp : ChevronDown;
+  return (
+    <Button
+      aria-expanded={expandido}
+      aria-label={`${texto}: ${expandido ? 'ocultar' : 'ver'} los envíos anteriores`}
+      onPress={onToggle}
+      size="sm"
+      variant="tertiary"
+    >
+      {texto}
+      <Icon aria-hidden size={14} />
+    </Button>
+  );
+}
 
 function EstadoCorreo({ reporte }: { reporte: ShiftReportListItem }) {
   const estado = CORREO[reporte.emailStatus] ?? { label: reporte.emailStatus, color: 'default' as const };
@@ -91,13 +133,19 @@ function EstadoCorreo({ reporte }: { reporte: ShiftReportListItem }) {
  * fila abre el registro, y ahí están el PDF y «Eliminar registro».
  */
 function TablaCompacta({
-  reportes,
+  sections,
+  onToggleMes,
+  expandidos,
+  onToggleEnvios,
   onVer,
   puedeEliminar,
   orden,
   onOrden,
 }: {
-  reportes: ShiftReportListItem[];
+  sections: MonthSection<ShiftReportGroup>[];
+  onToggleMes: (key: string) => void;
+  expandidos: ReadonlySet<string>;
+  onToggleEnvios: (key: string) => void;
   onVer: (reporte: ShiftReportListItem) => void;
   puedeEliminar: boolean;
   orden: TableSort;
@@ -137,26 +185,44 @@ function TablaCompacta({
               </Table.Column>
             </Table.Header>
             <Table.Body>
-              {reportes.map((reporte) => (
-                <Table.Row
-                  className="cursor-pointer"
-                  data-testid={`reporte-fila-${reporte.id}`}
-                  key={reporte.id}
-                  onAction={() => onVer(reporte)}
-                >
-                  <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
-                    {formatDia(reporte.shiftDate)}
-                  </Table.Cell>
-                  <Table.Cell className="text-sm whitespace-nowrap">{turnoLabel(reporte.shiftType)}</Table.Cell>
-                  <Table.Cell className="text-sm whitespace-nowrap">{reporte.supervisor ?? '—'}</Table.Cell>
-                  <Table.Cell className="text-right font-mono text-sm font-semibold whitespace-nowrap">
-                    {reporte.cardCount}
-                  </Table.Cell>
-                  <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
-                    {formatEnviado(reporte.createdAt)}
-                  </Table.Cell>
-                </Table.Row>
-              ))}
+              {sections.flatMap(({ group, isOpen }) => [
+                <MonthHeaderRow
+                  colSpan={5}
+                  count={group.rows.length}
+                  isOpen={isOpen}
+                  key={`mes-${group.key}`}
+                  label={group.label}
+                  onToggle={() => onToggleMes(group.key)}
+                />,
+                ...(isOpen ? group.rows : []).flatMap((grupo) => {
+                  const expandido = expandidos.has(grupo.key);
+                  const toggle = () => onToggleEnvios(grupo.key);
+                  const fila = (reporte: ShiftReportListItem, principal: boolean) => (
+                    <Table.Row
+                      className={`cursor-pointer ${principal ? '' : 'opacity-60'}`}
+                      data-testid={`reporte-fila-${reporte.id}`}
+                      key={reporte.id}
+                      onAction={() => onVer(reporte)}
+                    >
+                      <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
+                        {formatDia(reporte.shiftDate)}
+                      </Table.Cell>
+                      <Table.Cell className="text-sm whitespace-nowrap">{turnoLabel(reporte.shiftType)}</Table.Cell>
+                      <Table.Cell className="text-sm whitespace-nowrap">{reporte.supervisor ?? '—'}</Table.Cell>
+                      <Table.Cell className="text-right font-mono text-sm font-semibold whitespace-nowrap">
+                        {reporte.cardCount}
+                      </Table.Cell>
+                      <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
+                        <span className="flex items-center gap-2">
+                          {formatEnviado(reporte.updatedAt ?? reporte.createdAt)}
+                          {principal ? <ChipEnvios expandido={expandido} grupo={grupo} onToggle={toggle} /> : null}
+                        </span>
+                      </Table.Cell>
+                    </Table.Row>
+                  );
+                  return [fila(grupo.latest, true), ...(expandido ? grupo.previous.map((r) => fila(r, false)) : [])];
+                }),
+              ])}
             </Table.Body>
           </Table.Content>
         </Table.ScrollContainer>
@@ -180,6 +246,19 @@ export function ReportesView() {
   const { data, isPending, isError, error } = useShiftReports();
   const [orden, setOrden] = useState<TableSort>(ORDEN_INICIAL);
   const reportes = useMemo(() => sortRows(data ?? [], orden, COLUMNAS_ORDEN), [data, orden]);
+  // Los registros se separan por mes (clicable); mes actual y más reciente desplegados.
+  // Duplicados históricos (mismo supervisor y turno) en una sola fila; el grupo vive dentro del mes del turno.
+  const grupos = useMemo(() => groupShiftReports(reportes), [reportes]);
+  const [expandidos, setExpandidos] = useState<ReadonlySet<string>>(new Set());
+  const toggleEnvios = (key: string) =>
+    setExpandidos((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const { sections, toggle: toggleMes } = useMonthGroups(grupos, mesDe, {
+    ascending: isAscendingDateSort(orden, 'turnoReportado'),
+  });
   // En escritorio, la tabla completa con sus acciones; en tablet y celular, la
   // tabla compacta (`TablaCompacta`).
   const esEscritorio = useMediaQuery(DESKTOP_QUERY);
@@ -240,7 +319,10 @@ export function ReportesView() {
               onVer={setAbierto}
               orden={orden}
               puedeEliminar={puedeEliminar}
-              reportes={reportes}
+              expandidos={expandidos}
+              onToggleEnvios={toggleEnvios}
+              onToggleMes={toggleMes}
+              sections={sections}
             />
           ) : null}
 
@@ -275,58 +357,84 @@ export function ReportesView() {
                     {puedeEliminar ? <Table.Column>Eliminar</Table.Column> : null}
                   </Table.Header>
                   <Table.Body>
-                    {reportes.map((reporte) => (
-                      <Table.Row data-testid={`reporte-fila-${reporte.id}`} key={reporte.id}>
-                        <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
-                          {formatDia(reporte.shiftDate)}
-                        </Table.Cell>
-                        <Table.Cell className="text-sm whitespace-nowrap">{turnoLabel(reporte.shiftType)}</Table.Cell>
-                        <Table.Cell className="text-sm whitespace-nowrap">{reporte.supervisor ?? '—'}</Table.Cell>
-                        <Table.Cell className="text-right font-mono text-sm whitespace-nowrap">
-                          {reporte.cardCount}
-                        </Table.Cell>
-                        <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
-                          {formatEnviado(reporte.createdAt)}
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap">
-                          <EstadoCorreo reporte={reporte} />
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap">
-                          <Button onPress={() => setAbierto(reporte)} size="sm" variant="secondary">
-                            <Eye aria-hidden size={15} />
-                            Ver registro
-                          </Button>
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap">
-                          <a
-                            className="inline-flex items-center gap-1.5 text-sm font-medium text-(--accent) hover:underline"
-                            href={ShiftReportAPI.fileUrl(reporte.id)}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              abrirPdf(reporte.id);
-                            }}
-                            rel="noreferrer"
-                            target="_blank"
+                    {sections.flatMap(({ group, isOpen }) => [
+                      <MonthHeaderRow
+                        colSpan={puedeEliminar ? 9 : 8}
+                        count={group.rows.length}
+                        isOpen={isOpen}
+                        key={`mes-${group.key}`}
+                        label={group.label}
+                        onToggle={() => toggleMes(group.key)}
+                      />,
+                      ...(isOpen ? group.rows : []).flatMap((grupo) => {
+                        const expandido = expandidos.has(grupo.key);
+                        const toggle = () => toggleEnvios(grupo.key);
+                        const fila = (reporte: ShiftReportListItem, principal: boolean) => (
+                          <Table.Row
+                            className={principal ? undefined : 'opacity-60'}
+                            data-testid={`reporte-fila-${reporte.id}`}
+                            key={reporte.id}
                           >
-                            <Download aria-hidden size={15} />
-                            Descargar PDF
-                          </a>
-                        </Table.Cell>
-                        {puedeEliminar ? (
-                          <Table.Cell className="whitespace-nowrap">
-                            <Button
-                              aria-label={`Eliminar el envío de ${reporte.supervisor ?? 'este supervisor'}`}
-                              isIconOnly
-                              onPress={() => setEliminando(reporte)}
-                              size="sm"
-                              variant="danger-soft"
-                            >
-                              <Trash2 aria-hidden size={15} />
-                            </Button>
-                          </Table.Cell>
-                        ) : null}
-                      </Table.Row>
-                    ))}
+                            <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
+                              {formatDia(reporte.shiftDate)}
+                            </Table.Cell>
+                            <Table.Cell className="text-sm whitespace-nowrap">
+                              {turnoLabel(reporte.shiftType)}
+                            </Table.Cell>
+                            <Table.Cell className="text-sm whitespace-nowrap">{reporte.supervisor ?? '—'}</Table.Cell>
+                            <Table.Cell className="text-right font-mono text-sm whitespace-nowrap">
+                              {reporte.cardCount}
+                            </Table.Cell>
+                            <Table.Cell className="text-sm whitespace-nowrap text-muted-foreground">
+                              <span className="flex items-center gap-2">
+                                {formatEnviado(reporte.updatedAt ?? reporte.createdAt)}
+                                {principal ? (
+                                  <ChipEnvios expandido={expandido} grupo={grupo} onToggle={toggle} />
+                                ) : null}
+                              </span>
+                            </Table.Cell>
+                            <Table.Cell className="whitespace-nowrap">
+                              <EstadoCorreo reporte={reporte} />
+                            </Table.Cell>
+                            <Table.Cell className="whitespace-nowrap">
+                              <Button onPress={() => setAbierto(reporte)} size="sm" variant="secondary">
+                                <Eye aria-hidden size={15} />
+                                Ver registro
+                              </Button>
+                            </Table.Cell>
+                            <Table.Cell className="whitespace-nowrap">
+                              <a
+                                className="inline-flex items-center gap-1.5 text-sm font-medium text-(--accent) hover:underline"
+                                href={ShiftReportAPI.fileUrl(reporte.id)}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  abrirPdf(reporte.id);
+                                }}
+                                rel="noreferrer"
+                                target="_blank"
+                              >
+                                <Download aria-hidden size={15} />
+                                Descargar PDF
+                              </a>
+                            </Table.Cell>
+                            {puedeEliminar ? (
+                              <Table.Cell className="whitespace-nowrap">
+                                <Button
+                                  aria-label={`Eliminar el envío de ${reporte.supervisor ?? 'este supervisor'}`}
+                                  isIconOnly
+                                  onPress={() => setEliminando(reporte)}
+                                  size="sm"
+                                  variant="danger-soft"
+                                >
+                                  <Trash2 aria-hidden size={15} />
+                                </Button>
+                              </Table.Cell>
+                            ) : null}
+                          </Table.Row>
+                        );
+                        return [fila(grupo.latest, true), ...(expandido ? grupo.previous.map((r) => fila(r, false)) : [])];
+                      }),
+                    ])}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>

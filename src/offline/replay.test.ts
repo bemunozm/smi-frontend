@@ -711,6 +711,85 @@ describe('replay — reporte de salida', () => {
   });
 });
 
+describe('replay — reporte de salida · outcome', () => {
+  const respuesta = (over: Partial<ShiftReportResponse>): ShiftReportResponse => ({
+    id: 'report-1',
+    shiftId: 'sh-1',
+    fileName: 'reporte.pdf',
+    cardCount: 1,
+    requestedAt: '2026-09-24T20:00:00.000Z',
+    createdAt: '2026-09-24T20:00:01.000Z',
+    emailStatus: 'SENT',
+    missingCardIds: [],
+    ...over,
+  });
+  const entradas = () =>
+    queryClient.getQueryData<ShiftCardResponse[]>(SHIFT_CARDS_MINE_KEY)?.[0]?.shift?.exitReports;
+
+  it("'created': agrega la entrada y no deja aviso", async () => {
+    queryClient.setQueryData(SHIFT_CARDS_MINE_KEY, [baseCard({ id: 'card-1' })]);
+    sendExitReportMock.mockResolvedValueOnce(respuesta({ outcome: 'created', sendCount: 1 }));
+    await putReportOp();
+    await syncAndSettle();
+
+    expect(entradas()).toHaveLength(1);
+    expect(entradas()?.[0]).toMatchObject({ id: 'report-1', cardCount: 1, sendCount: 1 });
+    expect(useEngineStoreForTests.getState().notice).toBeNull();
+  });
+
+  it("'updated': reemplaza la entrada del reporte del turno (otro id que el pedido) y avisa la actualización", async () => {
+    queryClient.setQueryData(SHIFT_CARDS_MINE_KEY, [
+      baseCard({
+        id: 'card-1',
+        shift: {
+          id: 'sh-1',
+          date: '2026-09-24',
+          type: 'DIURNO',
+          exitReports: [
+            { id: 'canonico', requestedAt: '2026-09-24T18:00:00.000Z', cardCount: 2, emailStatus: 'SENT' },
+          ],
+        },
+      }),
+    ]);
+    sendExitReportMock.mockResolvedValueOnce(
+      respuesta({
+        id: 'canonico',
+        outcome: 'updated',
+        cardCount: 3,
+        requestedAt: '2026-09-24T21:00:00.000Z',
+        sendCount: 2,
+        updatedAt: '2026-09-24T21:00:02.000Z',
+      }),
+    );
+    await putReportOp();
+    await syncAndSettle();
+
+    expect(entradas()).toEqual([
+      {
+        id: 'canonico',
+        requestedAt: '2026-09-24T21:00:00.000Z',
+        cardCount: 3,
+        emailStatus: 'SENT',
+        sendCount: 2,
+        updatedAt: '2026-09-24T21:00:02.000Z',
+      },
+    ]);
+    expect(useEngineStoreForTests.getState().notice).toBe(
+      'Se actualizó el reporte del turno con los equipos nuevos (3 equipos).',
+    );
+  });
+
+  it("'unchanged': conserva la entrada y avisa que ya estaban informados", async () => {
+    queryClient.setQueryData(SHIFT_CARDS_MINE_KEY, [baseCard({ id: 'card-1' })]);
+    sendExitReportMock.mockResolvedValueOnce(respuesta({ id: 'canonico', outcome: 'unchanged' }));
+    await putReportOp();
+    await syncAndSettle();
+
+    expect(entradas()?.map((r) => r.id)).toEqual(['canonico']);
+    expect(useEngineStoreForTests.getState().notice).toMatch(/ya estaban informados/);
+  });
+});
+
 describe('replay — candado', () => {
   it('un segundo trigger mientras el primero sigue en vuelo no procesa nada por su cuenta', async () => {
     let resolveFirst: (card: ShiftCardResponse) => void = () => {};

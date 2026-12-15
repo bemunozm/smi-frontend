@@ -13,6 +13,7 @@ import {
   Table,
 } from '@heroui/react';
 import { Chip } from '../components/ui/Chip';
+import { MonthHeaderRow, MonthToggle } from '../components/ui/MonthHeader';
 import { SortControl } from '../components/ui/SortControl';
 import { sortableHeader } from '../components/ui/SortableHeader';
 import { Dialog, DialogTrigger, Popover } from 'react-aria-components';
@@ -28,9 +29,11 @@ import { EQUIPMENT_CLASS_OPTIONS, equipmentClassLabel } from '../config/flota-co
 import { useCombustibleList, useEliminarCargaCombustible } from '../hooks/useCombustible';
 import { useEquipment } from '../hooks/useEquipment';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { useMonthGroups } from '../hooks/useMonthGroups';
 import { usePermissions } from '../hooks/usePermissions';
 import { canDeleteCombustible, canEditCombustible } from '../lib/permissions';
 import { NUM_CL, NUM_CL_1 } from '../lib/dashboard-format';
+import { isAscendingDateSort, monthKeyOfDay } from '../lib/month-groups';
 import { describeSort, type SortMeta } from '../lib/sort-description';
 import { sortRows, type SortColumn, type TableSort } from '../lib/table-sort';
 import type { RegistroCombustible } from '../types/combustible';
@@ -111,6 +114,10 @@ function diaLocal(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+/** Mes (`YYYY-MM`) de la carga según el día local que ve el usuario (no UTC: una carga de la
+ * 00:30 del día 1 no pasa al mes anterior). */
+const mesDe = (carga: RegistroCombustible): string => monthKeyOfDay(diaLocal(carga.fecha));
 
 function Dato({ label, value }: { label: string; value: string }) {
   return (
@@ -374,6 +381,14 @@ export function CargasCombustibleAdminView() {
     [cargas, equipoFiltro, claseFiltro, supervisorFiltro, adBlueFiltro, desde, hasta, clasePorEquipo, orden],
   );
 
+  // Separadas por mes (clicable); con un período elegido, todo desplegado.
+  const { sections, toggle: toggleMes } = useMonthGroups(lista, mesDe, {
+    ascending: isAscendingDateSort(orden, 'fecha'),
+    forceOpen: range !== null,
+  });
+  const litrosDelMes = (cargas: RegistroCombustible[]) =>
+    `${NUM_CL_1.format(cargas.reduce((acc, c) => acc + c.litros, 0))} L`;
+
   const totalLitros = lista.reduce((acc, c) => acc + c.litros, 0);
   const totalAdBlue = lista.reduce((acc, c) => acc + (c.adBlueLitros ?? 0), 0);
 
@@ -522,7 +537,17 @@ export function CargasCombustibleAdminView() {
             <>
             <SortControl onChange={setOrden} options={OPCIONES_ORDEN} sort={orden} />
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {lista.map((c) => {
+              {sections.flatMap(({ group, isOpen }) => [
+                <li className="rounded-xl border border-separator bg-surface-secondary" key={`mes-${group.key}`}>
+                  <MonthToggle
+                    count={group.rows.length}
+                    isOpen={isOpen}
+                    label={group.label}
+                    onToggle={() => toggleMes(group.key)}
+                    summary={litrosDelMes(group.rows)}
+                  />
+                </li>,
+                ...(isOpen ? group.rows : []).map((c) => {
                 const clase = claseDe(c);
                 return (
                   <li key={c.id}>
@@ -583,7 +608,8 @@ export function CargasCombustibleAdminView() {
                     </button>
                   </li>
                 );
-              })}
+              }),
+              ])}
             </ul>
             </>
           ) : null}
@@ -630,7 +656,17 @@ export function CargasCombustibleAdminView() {
                     </Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {lista.map((c) => {
+                    {sections.flatMap(({ group, isOpen }) => [
+                      <MonthHeaderRow
+                        colSpan={10}
+                        count={group.rows.length}
+                        isOpen={isOpen}
+                        key={`mes-${group.key}`}
+                        label={group.label}
+                        onToggle={() => toggleMes(group.key)}
+                        summary={litrosDelMes(group.rows)}
+                      />,
+                      ...(isOpen ? group.rows : []).map((c) => {
                       const clase = claseDe(c);
                       return (
                         <Table.Row
@@ -663,7 +699,8 @@ export function CargasCombustibleAdminView() {
                           </Table.Cell>
                         </Table.Row>
                       );
-                    })}
+                    }),
+                    ])}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>
