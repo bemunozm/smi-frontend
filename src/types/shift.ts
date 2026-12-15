@@ -16,6 +16,9 @@ const ShiftCardExitReportSchema = z.object({
   requestedAt: z.string(),
   cardCount: z.number(),
   emailStatus: z.string(),
+  /** Veces enviado/actualizado; opcional (backend viejo). */
+  sendCount: z.number().optional(),
+  updatedAt: z.string().optional(),
 });
 export type ShiftCardExitReport = z.infer<typeof ShiftCardExitReportSchema>;
 
@@ -276,6 +279,12 @@ export const ShiftReportResponseSchema = z.object({
   /** Ids del body que no se encontraron al generar el PDF — el reporte
    * igual se genera con las que sí existen (`POST /api/shift-reports`). */
   missingCardIds: z.array(z.string()),
+  /** Qué hizo el servidor: creó el reporte, actualizó el del turno o no cambió nada.
+   * Opcional: el backend viejo no lo manda. */
+  outcome: z.enum(['created', 'updated', 'unchanged']).optional(),
+  /** Veces enviado/actualizado el reporte del turno. */
+  sendCount: z.number().optional(),
+  updatedAt: z.string().optional(),
 });
 export type ShiftReportResponse = z.infer<typeof ShiftReportResponseSchema>;
 
@@ -295,6 +304,10 @@ export const ShiftReportListItemSchema = z.object({
   emailStatus: z.string(),
   fileName: z.string(),
   createdAt: z.string(),
+  /** Veces enviado/actualizado (un reenvío actualiza la fila). Opcional: el backend viejo no lo manda. */
+  sendCount: z.number().optional(),
+  /** ISO del último envío/actualización. Opcional por la misma razón. */
+  updatedAt: z.string().optional(),
 });
 export type ShiftReportListItem = z.infer<typeof ShiftReportListItemSchema>;
 

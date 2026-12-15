@@ -10,14 +10,17 @@ import { DetalleInformeTemporal } from '../components/temporal/DetalleInformeTem
 import { EditarInformeTemporalModal } from '../components/temporal/EditarInformeTemporalModal';
 import { SubirInformeAntiguo } from '../components/temporal/SubirInformeAntiguo';
 import { Chip } from '../components/ui/Chip';
+import { MonthHeaderRow, MonthToggle } from '../components/ui/MonthHeader';
 import { turnoLabel } from '../config/flota-colors';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useEliminarInformeTemporal, useInformesTemporales } from '../hooks/useInformesTemporales';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { useMonthGroups } from '../hooks/useMonthGroups';
 import { usePermissions } from '../hooks/usePermissions';
 import { NUM_CL } from '../lib/dashboard-format';
 import { equiposDelInforme, numerosEnCola } from '../lib/informe-antiguo';
 import { construirExcelInformesTemporales } from '../lib/informe-temporal-excel';
+import { monthKeyOfDay } from '../lib/month-groups';
 import { canDeleteInformeTemporal } from '../lib/permissions';
 import { toDateOnly } from '../lib/turno';
 import { generateUuid } from '../lib/uuid';
@@ -48,6 +51,9 @@ const ChipAntiguo = () => (
     Subido después
   </Chip>
 );
+
+/** Mes (`YYYY-MM`) del informe: `fecha` es un día `YYYY-MM-DD`, sin pasar por Date. */
+const mesDe = (informe: InformeTemporal): string => monthKeyOfDay(informe.fecha);
 
 const actividadesDe = (informe: InformeTemporal) =>
   [informe.actividad1, informe.actividad2].filter(Boolean).join(' · ');
@@ -142,6 +148,8 @@ export function InformesTemporalesAdminView() {
     () => [...(data ?? [])].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero - a.numero),
     [data],
   );
+  // Separados por mes (clicable); con un rango elegido a mano, todo desplegado.
+  const { sections, toggle: toggleMes } = useMonthGroups(informes, mesDe, { forceOpen: range !== null });
   // El detalle y la corrección se leen de la lista: tras corregir, se refresca sola.
   const detalle = informes.find((i) => i.id === detalleId) ?? null;
   const corrigiendo = informes.find((i) => i.id === corrigiendoId) ?? null;
@@ -271,7 +279,16 @@ export function InformesTemporalesAdminView() {
 
           {!isPending && !isError && informes.length > 0 && !esEscritorio ? (
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {informes.map((i) => (
+              {sections.flatMap(({ group, isOpen }) => [
+                <li className="rounded-xl border border-separator bg-surface-secondary" key={`mes-${group.key}`}>
+                  <MonthToggle
+                    count={group.rows.length}
+                    isOpen={isOpen}
+                    label={group.label}
+                    onToggle={() => toggleMes(group.key)}
+                  />
+                </li>,
+                ...(isOpen ? group.rows : []).map((i) => (
                 <li key={i.id}>
                   <button
                     className="flex w-full cursor-pointer flex-col gap-2 rounded-2xl border border-border bg-card p-4 text-left hover:bg-default"
@@ -290,7 +307,8 @@ export function InformesTemporalesAdminView() {
                     <span className="font-mono text-sm text-foreground">{equiposDe(i)}</span>
                   </button>
                 </li>
-              ))}
+              )),
+              ])}
             </ul>
           ) : null}
 
@@ -307,7 +325,16 @@ export function InformesTemporalesAdminView() {
                     <Table.Column>Equipos</Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {informes.map((i) => (
+                    {sections.flatMap(({ group, isOpen }) => [
+                      <MonthHeaderRow
+                        colSpan={6}
+                        count={group.rows.length}
+                        isOpen={isOpen}
+                        key={`mes-${group.key}`}
+                        label={group.label}
+                        onToggle={() => toggleMes(group.key)}
+                      />,
+                      ...(isOpen ? group.rows : []).map((i) => (
                       <Table.Row
                         className="cursor-pointer"
                         data-testid={`informe-fila-${i.id}`}
@@ -330,7 +357,8 @@ export function InformesTemporalesAdminView() {
                         <Table.Cell className="max-w-0 truncate text-sm">{actividadesDe(i)}</Table.Cell>
                         <Table.Cell className="font-mono text-sm whitespace-nowrap">{equiposDe(i)}</Table.Cell>
                       </Table.Row>
-                    ))}
+                    )),
+                    ])}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>

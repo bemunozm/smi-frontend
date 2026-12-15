@@ -22,12 +22,14 @@ import {
 } from '@heroui/react';
 import { Chip } from '../components/ui/Chip';
 import { SortControl, type SortOption } from '../components/ui/SortControl';
+import { MonthHeaderRow, MonthToggle } from '../components/ui/MonthHeader';
 import { sortableHeader } from '../components/ui/SortableHeader';
 import { Group } from 'react-aria-components/Group';
 import type { DateValue } from 'react-aria-components/Calendar';
 
 import { useEquipment } from '../hooks/useEquipment';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { useMonthGroups } from '../hooks/useMonthGroups';
 import { useOperators } from '../hooks/useOperators';
 import { usePermissions } from '../hooks/usePermissions';
 import { canDeleteTrabajoExtra } from '../lib/permissions';
@@ -54,6 +56,7 @@ import {
   textoPistaFolio,
 } from '../lib/trabajos-extra';
 import { parseDecimal } from '../lib/decimal';
+import { isAscendingDateSort, monthKeyOfDay } from '../lib/month-groups';
 import { sortRows, type SortColumn, type TableSort } from '../lib/table-sort';
 import { fechaRegistroIso, toDateTimeLocal } from '../lib/format';
 import { construirExcelReport } from '../lib/report-excel';
@@ -110,6 +113,8 @@ function diaLocal(iso: string): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
+
+const mesDe = (t: TrabajoExtraordinario): string => monthKeyOfDay(diaLocal(t.fecha));
 
 /** Actividades legibles; «Otro» muestra el texto libre si lo trae. Un report
  * nulo no tiene actividades: se lee como tal. */
@@ -980,6 +985,14 @@ export function TrabajosExtraAdminView() {
     [trabajos, equipoEfectivo, turnoFiltro, desde, hasta, orden],
   );
 
+  // Separados por mes (clicable); con Desde/Hasta activo, todo desplegado.
+  const { sections, toggle: toggleMes } = useMonthGroups(lista, mesDe, {
+    ascending: isAscendingDateSort(orden, 'fecha'),
+    forceOpen: Boolean(desde || hasta),
+  });
+  const horasDelMes = (filas: TrabajoExtraordinario[]) =>
+    `${NUM_CL_1.format(filas.reduce((acc, t) => acc + (t.nulo ? 0 : t.totalHoras), 0))} h`;
+
   // Un report NULO no suma horas (guarda 0) ni cuenta como trabajo.
   const totalHoras = lista.reduce((acc, t) => acc + (t.nulo ? 0 : t.totalHoras), 0);
   const nulosFiltrados = lista.filter((t) => t.nulo).length;
@@ -1126,7 +1139,17 @@ export function TrabajosExtraAdminView() {
             <>
             <SortControl onChange={setOrden} options={OPCIONES_ORDEN} sort={orden} />
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {lista.map((t) => (
+              {sections.flatMap(({ group, isOpen }) => [
+                <li className="rounded-xl border border-separator bg-surface-secondary" key={`mes-${group.key}`}>
+                  <MonthToggle
+                    count={group.rows.length}
+                    isOpen={isOpen}
+                    label={group.label}
+                    onToggle={() => toggleMes(group.key)}
+                    summary={horasDelMes(group.rows)}
+                  />
+                </li>,
+                ...(isOpen ? group.rows : []).map((t) => (
                 <li key={t.id}>
                   <button
                     data-testid={`trabajo-fila-${t.id}`}
@@ -1177,7 +1200,8 @@ export function TrabajosExtraAdminView() {
                     </dl>
                   </button>
                 </li>
-              ))}
+              )),
+              ])}
             </ul>
             </>
           ) : null}
@@ -1203,7 +1227,17 @@ export function TrabajosExtraAdminView() {
                     <Table.Column allowsSorting className="text-right" id="horas">{sortableHeader('HM')}</Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {lista.map((t) => (
+                    {sections.flatMap(({ group, isOpen }) => [
+                      <MonthHeaderRow
+                        colSpan={9}
+                        count={group.rows.length}
+                        isOpen={isOpen}
+                        key={`mes-${group.key}`}
+                        label={group.label}
+                        onToggle={() => toggleMes(group.key)}
+                        summary={horasDelMes(group.rows)}
+                      />,
+                      ...(isOpen ? group.rows : []).map((t) => (
                       <Table.Row
                         className="cursor-pointer"
                         data-testid={`trabajo-fila-${t.id}`}
@@ -1236,7 +1270,8 @@ export function TrabajosExtraAdminView() {
                           {NUM_CL_1.format(t.totalHoras)} h
                         </Table.Cell>
                       </Table.Row>
-                    ))}
+                    )),
+                    ])}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>

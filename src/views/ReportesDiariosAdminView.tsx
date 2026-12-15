@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertDialog, Button, Card, Modal, Spinner, Table } from '@heroui/react';
 import { Chip } from '../components/ui/Chip';
+import { MonthHeaderRow } from '../components/ui/MonthHeader';
 import { SortControl } from '../components/ui/SortControl';
 import { sortableHeader } from '../components/ui/SortableHeader';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { useMonthGroups } from '../hooks/useMonthGroups';
 
 import { usePermissions } from '../hooks/usePermissions';
 import { usePastShiftSummary } from '../hooks/usePastShiftSummary';
@@ -13,6 +15,7 @@ import { canDeleteReporteDiario } from '../lib/permissions';
 import { ROLES } from '../types/roles';
 import { RESPONSIVE_SHEET_DIALOG_WIDE_CLASS } from '../components/flota/modal-styles';
 import { NUM_CL } from '../lib/dashboard-format';
+import { isAscendingDateSort, monthKeyOfDay } from '../lib/month-groups';
 import { describeSort, type SortMeta } from '../lib/sort-description';
 import { compareText, sortRows, toTimestamp, type SortColumn, type TableSort } from '../lib/table-sort';
 import { fromDateOnly } from '../lib/turno';
@@ -44,6 +47,9 @@ const SECCION_COLUMNA: Record<(typeof SECCIONES)[number], string> = {
   MINA_CALETA: 'Mina Caleta',
   MINERAS: 'Mineras',
 };
+
+/** Mes (`YYYY-MM`) del día del reporte: texto puro, sin pasar por Date. */
+const mesDe = (reporte: ReporteDiario): string => monthKeyOfDay(diaDe(reporte));
 
 /** Orden real de los turnos dentro de un día: el diurno va antes que el nocturno. */
 const TURNO_ORDEN: Record<string, number> = { DIURNO: 0, NOCTURNO: 1 };
@@ -389,6 +395,12 @@ export function ReportesDiariosAdminView() {
     [reportes, supervisorFiltro, dia, orden],
   );
 
+  // Separados por mes (clicable); con un filtro de día activo, todo desplegado.
+  const { sections, toggle: toggleMes } = useMonthGroups(lista, mesDe, {
+    ascending: isAscendingDateSort(orden, 'fecha'),
+    forceOpen: dia !== '',
+  });
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -506,7 +518,16 @@ export function ReportesDiariosAdminView() {
                     </Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {lista.map((r) => (
+                    {sections.flatMap(({ group, isOpen }) => [
+                      <MonthHeaderRow
+                        colSpan={8}
+                        count={group.rows.length}
+                        isOpen={isOpen}
+                        key={`mes-${group.key}`}
+                        label={group.label}
+                        onToggle={() => toggleMes(group.key)}
+                      />,
+                      ...(isOpen ? group.rows : []).map((r) => (
                       <Table.Row
                         className="cursor-pointer"
                         data-testid={`reporte-fila-${r.id}`}
@@ -536,7 +557,8 @@ export function ReportesDiariosAdminView() {
                           {r.observaciones ?? '—'}
                         </Table.Cell>
                       </Table.Row>
-                    ))}
+                    )),
+                    ])}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>
