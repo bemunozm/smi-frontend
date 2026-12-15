@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup, screen, within } from '@testing-library/react';
+import { render, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import { ROLES, type Role } from '../types/roles';
@@ -48,5 +48,28 @@ describe('Sidebar — menú agrupado por secciones', () => {
       .map((link) => link.textContent);
     expect(links).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
     expect(within(nav).queryByTestId('seccion-Reportes')).toBeNull();
+  });
+});
+
+describe('Sidebar — ordenar menú', () => {
+  const linksText = () =>
+    within(screen.getByRole('navigation'))
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+
+  it('«Ordenar menú» permite subir/bajar dentro de la sección y «Restablecer orden» vuelve al defecto', () => {
+    renderSidebar(ROLES.MANTENEDOR);
+    expect(linksText()).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar menú' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Subir Inventario' }));
+    expect((screen.getByRole('button', { name: 'Subir Inventario' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+    expect(linksText()).toEqual(['Inventario', 'Equipos', 'Notificaciones']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar menú' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restablecer orden' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
+    expect(linksText()).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
   });
 });

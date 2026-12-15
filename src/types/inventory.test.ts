@@ -217,6 +217,11 @@ describe('contenido por unidad', () => {
     expect(contenidoDe(tineta)).toBeNull();
   });
 
+  it('envía el Nº de parte al crear solo si tiene texto', () => {
+    expect(toCreateItemPayload({ ...base, unit: 'UNIT' as const, contentPerUnit: '', contentUnit: 'LITER' as const, initialQuantity: '', partNumber: '  1R-0750 ' }, 'b1')).toMatchObject({ partNumber: '1R-0750' });
+    expect(toCreateItemPayload({ ...base, unit: 'UNIT' as const, contentPerUnit: '', contentUnit: 'LITER' as const, initialQuantity: '', partNumber: '   ' }, 'b1')).not.toHaveProperty('partNumber');
+  });
+
   it('en litros no viaja contenido: 120 son 120 L', () => {
     const values = { ...base, unit: 'LITER' as const, contentPerUnit: '10', contentUnit: 'LITER' as const, initialQuantity: '120' };
     const payload = toCreateItemPayload(values, 'b1');

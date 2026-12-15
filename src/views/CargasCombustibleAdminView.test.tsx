@@ -425,7 +425,7 @@ describe('alta manual («Nueva carga»)', () => {
     fireEvent.click(within(dialog).getByRole('switch', { name: /Se cargó AdBlue/ }));
     expect(guardar.hasAttribute('disabled')).toBe(true);
     // …y con los litros, viajan junto con la carga.
-    fireEvent.change(within(dialog).getByLabelText('AdBlue cargado (L)'), { target: { value: '500' } });
+    fireEvent.change(within(dialog).getByLabelText('Litros de AdBlue cargados'), { target: { value: '500' } });
     expect(guardar.hasAttribute('disabled')).toBe(false);
 
     fireEvent.click(guardar);
@@ -565,7 +565,7 @@ describe('edición de una carga (solo ADMIN)', () => {
 
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('switch', { name: /Se cargó AdBlue/ }));
-    fireEvent.change(within(dialog).getByLabelText('AdBlue cargado (L)'), { target: { value: '25' } });
+    fireEvent.change(within(dialog).getByLabelText('Litros de AdBlue cargados'), { target: { value: '25' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(editarMock).toHaveBeenCalledTimes(1));
@@ -581,7 +581,7 @@ describe('edición de una carga (solo ADMIN)', () => {
 
     const dialog = screen.getByRole('dialog');
     // Parte encendido con sus litros cargados.
-    const litrosAdBlue = within(dialog).getByLabelText('AdBlue cargado (L)') as HTMLInputElement;
+    const litrosAdBlue = within(dialog).getByLabelText('Litros de AdBlue cargados') as HTMLInputElement;
     expect(litrosAdBlue.value).toBe('25');
     fireEvent.click(within(dialog).getByRole('switch', { name: /Se cargó AdBlue/ }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));

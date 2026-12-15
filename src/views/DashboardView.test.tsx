@@ -158,20 +158,29 @@ describe('DashboardView', () => {
         equipo: { internalCode: codigo },
       });
 
-      it('la card suma las HM de todos los trabajos y el popup lista los recientes primero', () => {
+      it('la card muestra las HM del mes actual y el popup desglosa por mes', () => {
+        const ahora = new Date();
+        const enMes = (offset: number, dia: number) =>
+          new Date(ahora.getFullYear(), ahora.getMonth() + offset, dia, 12).toISOString();
         trabajosExtraHook.mockReturnValue(
           ok([
-            trabajo('t1', 'CG-002', 3.5, '2026-10-10T10:00:00.000Z'),
-            trabajo('t2', 'EX-001', 2, '2026-10-16T10:00:00.000Z'),
+            trabajo('t1', 'CG-002', 3.5, enMes(-1, 10)),
+            trabajo('t2', 'EX-001', 2, enMes(0, 1)),
+            trabajo('t3', 'EX-001', 4, enMes(0, 1)),
           ]),
         );
         const dialog = abrir('Ver trabajos extraordinarios recientes');
-        expect(screen.getByText('5,5 h')).toBeTruthy();
-        expect(within(dialog).getByText('Trabajos extraordinarios recientes')).toBeTruthy();
-        const filas = within(dialog).getAllByTestId(/kpi-trabajo-/);
-        expect(filas.map((f) => f.getAttribute('data-testid'))).toEqual(['kpi-trabajo-t2', 'kpi-trabajo-t1']);
+        // Card: solo el mes actual (2 + 4); popup: mes actual 6 h y mes anterior 3,5 h.
+        expect(screen.getAllByText('6 h').length).toBeGreaterThan(0);
+        expect(within(dialog).getByText('Trabajos extraordinarios por mes')).toBeTruthy();
+        // Mes actual desplegado por defecto; el anterior, colapsado hasta clicarlo.
+        expect(within(dialog).getByTestId('kpi-trabajo-t2')).toBeTruthy();
+        expect(within(dialog).queryByTestId('kpi-trabajo-t1')).toBeNull();
+        const botones = within(dialog).getAllByRole('button', { expanded: false });
+        fireEvent.click(botones[0] as HTMLElement);
+        expect(within(dialog).getByTestId('kpi-trabajo-t1')).toBeTruthy();
         expect(within(dialog).getByText('CG-002')).toBeTruthy();
-        expect(within(dialog).getByText('3,5 h')).toBeTruthy();
+        expect(within(dialog).getAllByText('3,5 h').length).toBeGreaterThan(0);
       });
 
       it('«Ver todo» navega a la vista admin de trabajos extra', () => {

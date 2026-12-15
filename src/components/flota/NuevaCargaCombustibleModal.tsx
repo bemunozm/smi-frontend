@@ -5,7 +5,13 @@ import { z } from 'zod';
 import { Button, FieldError, Input, Label, ListBox, Modal, Select, Spinner, Switch, TextField } from '@heroui/react';
 
 import { DecimalField } from '../DecimalField';
-import { adBlueIncompleto, validarAdBlue } from '../../lib/adblue';
+import {
+  ADBLUE_HINT,
+  ADBLUE_LABEL,
+  ADBLUE_PLACEHOLDER,
+  adBlueIncompleto,
+  validarAdBlue,
+} from '../../lib/adblue';
 import { revisarLitros } from '../../lib/litros';
 import { EQUIPMENT_CLASS_OPTIONS } from '../../config/flota-colors';
 import { useCrearCargaCombustible } from '../../hooks/useCombustible';
@@ -323,7 +329,9 @@ export function NuevaCargaCombustibleModal({ onClose }: { onClose: () => void })
                     <DecimalField
                       errorMessage={resultadoAdBlue.error ?? undefined}
                       isInvalid={resultadoAdBlue.error != null}
-                      label="AdBlue cargado (L)"
+                      hint={ADBLUE_HINT}
+                      label={ADBLUE_LABEL}
+                      placeholder={ADBLUE_PLACEHOLDER}
                       litros
                       warning={resultadoAdBlue.aviso ?? undefined}
                       onBlur={field.onBlur}

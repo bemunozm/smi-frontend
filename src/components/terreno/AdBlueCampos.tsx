@@ -1,10 +1,18 @@
-import { ADBLUE_NOTA_ESTANQUE, type ResultadoAdBlue } from '../../lib/adblue';
+import {
+  ADBLUE_HINT,
+  ADBLUE_LABEL,
+  ADBLUE_NOTA_ESTANQUE,
+  ADBLUE_PLACEHOLDER,
+  type ResultadoAdBlue,
+} from '../../lib/adblue';
 import { Campo, Input, Label, Segmentado } from './ui';
 
 /**
  * AdBlue del cierre de tarjeta: ¿se cargó? No/Sí y, si sí, cuántos litros. El
  * error (sin litros, más de 1000 L) impide guardar; el aviso de más de 30 L no:
  * es un «revisá el dato», no un rechazo, y reemplaza a la nota del estanque.
+ * Se pide en LITROS de forma explícita (no bidones): label, unidad «litros»,
+ * ejemplo y ayuda fija; con menos de 5 L el aviso pregunta «¿son litros?».
  */
 export function AdBlueCampos({
   adBlue,
@@ -35,14 +43,25 @@ export function AdBlueCampos({
       </div>
       {adBlue && (
         <Campo
-          label="AdBlue cargado"
+          label={ADBLUE_LABEL}
           requerido
-          unidad="L"
-          hint={resultado.aviso ? undefined : ADBLUE_NOTA_ESTANQUE}
+          unidad="litros"
+          hint={
+            <>
+              <span className="block">{ADBLUE_HINT}</span>
+              {resultado.aviso ? null : <span className="block">{ADBLUE_NOTA_ESTANQUE}</span>}
+            </>
+          }
           error={resultado.error}
           aviso={resultado.aviso}
         >
-          <Input numerico value={litros} onChange={(e) => onLitros(e.target.value)} />
+          <Input
+            className="pr-16!"
+            numerico
+            onChange={(e) => onLitros(e.target.value)}
+            placeholder={ADBLUE_PLACEHOLDER}
+            value={litros}
+          />
         </Campo>
       )}
     </>

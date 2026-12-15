@@ -15,6 +15,8 @@ export interface DecimalFieldProps {
   errorMessage?: ReactNode;
   /** Advertencia que no impide guardar (p. ej. "menor que la última lectura"). */
   warning?: ReactNode;
+  /** Ayuda fija bajo el campo. */
+  hint?: ReactNode;
   isDisabled?: boolean;
   placeholder?: string;
   className?: string;
@@ -50,6 +52,7 @@ export function DecimalField({
   isInvalid,
   errorMessage,
   warning,
+  hint,
   isDisabled,
   placeholder,
   className,
@@ -101,6 +104,7 @@ export function DecimalField({
         // index.css): sin atributo placeholder quedaría flotado fijo.
         placeholder={placeholder ?? ' '}
       />
+      {hint ? <p className="m-0 text-xs text-muted-foreground">{hint}</p> : null}
       {errorMessage ? <FieldError>{errorMessage}</FieldError> : null}
       {[warning, entero || litros ? null : avisoDeAgrupacion(texto)].map((aviso, i) =>
         aviso ? (

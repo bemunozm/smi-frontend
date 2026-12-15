@@ -118,8 +118,8 @@ const EMPTY_ITEM: ItemFormValues = {
  * componente existen en ambos esquemas — `ItemFormSchema` y
  * `ItemEditFormSchema` extienden `ItemCardSchema`.
  *
- * El Nº de parte NO está acá: al crear es ruido (se puede completar después),
- * así que solo lo pide la edición — ver `EditItemModal`.
+ * El Nº de parte NO está acá: cada formulario lo pone justo debajo de estos
+ * campos (opcional) — ver `NewItemModal` y `EditItemModal`.
  */
 function ItemCardFields({
   control,
@@ -601,6 +601,23 @@ export function NewItemModal({
                       categories={categories ?? []}
                       control={control as unknown as Control<ItemCardValues>}
                       errors={errors}
+                    />
+
+                    <Controller
+                      control={control}
+                      name="partNumber"
+                      render={({ field }) => (
+                        <TextField
+                          fullWidth
+                          name={field.name}
+                          onBlur={field.onBlur}
+                          onChange={field.onChange}
+                          value={field.value}
+                        >
+                          <Label>Nº de parte (opcional)</Label>
+                          <Input placeholder="1R-0750" />
+                        </TextField>
+                      )}
                     />
 
                     <Controller

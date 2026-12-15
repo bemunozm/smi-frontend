@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Button, FieldError, Input, Label, ListBox, Modal, Select, Spinner, Switch, TextField } from '@heroui/react';
 
 import { DecimalField } from '../DecimalField';
-import { adBlueIncompleto, validarAdBlue } from '../../lib/adblue';
+import { ADBLUE_HINT, ADBLUE_LABEL, ADBLUE_PLACEHOLDER, adBlueIncompleto, validarAdBlue } from '../../lib/adblue';
 import { revisarLitros } from '../../lib/litros';
 import { useEditarCargaCombustible } from '../../hooks/useCombustible';
 import type { UpdateCombustibleBody } from '../../api/CombustibleAPI';
@@ -266,7 +266,9 @@ export function EditarCargaCombustibleModal({ carga, onClose }: { carga: Registr
                         <DecimalField
                           errorMessage={resultadoAdBlue.error ?? undefined}
                           isInvalid={resultadoAdBlue.error != null}
-                          label="AdBlue cargado (L)"
+                          hint={ADBLUE_HINT}
+                          label={ADBLUE_LABEL}
+                          placeholder={ADBLUE_PLACEHOLDER}
                           litros
                           warning={resultadoAdBlue.aviso ?? undefined}
                           onBlur={field.onBlur}

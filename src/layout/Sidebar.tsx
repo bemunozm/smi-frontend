@@ -1,8 +1,12 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { Button } from '@heroui/react';
 
 import { useUiStore } from '../store/ui';
 import { NAV_SECCIONES, navItemsDe } from '../config/nav-items';
 import { useCurrentUser } from '../hooks/useCurrentUser';
+import { useNavOrder } from '../hooks/useNavOrder';
+import { applyNavOrder, moveNavItem } from '../lib/nav-order';
 import { usaCamioneta } from '../lib/usa-camioneta';
 import type { Role } from '../types/roles';
 
@@ -16,6 +20,17 @@ export function Sidebar({ role }: SidebarProps) {
 
   const { user } = useCurrentUser();
   const visibleItems = navItemsDe(role, usaCamioneta(user));
+  // Orden personal del menú (por usuario, en localStorage): solo reordena
+  // DENTRO de cada sección; las secciones mantienen su orden fijo.
+  const { order, setOrder, reset } = useNavOrder(user?.id ?? null);
+  const [ordenando, setOrdenando] = useState(false);
+  const secciones = NAV_SECCIONES.map((seccion) => ({
+    seccion,
+    items: applyNavOrder(
+      visibleItems.filter((item) => item.seccion === seccion),
+      order,
+    ),
+  })).filter((grupo) => grupo.items.length > 0);
 
   return (
     <>
@@ -52,26 +67,83 @@ export function Sidebar({ role }: SidebarProps) {
         </div>
 
         <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-3">
+          {visibleItems.length > 0 ? (
+            <div className="flex items-center justify-between gap-2 px-1">
+              <Button
+                aria-pressed={ordenando}
+                onPress={() => setOrdenando((prev) => !prev)}
+                size="sm"
+                variant={ordenando ? 'secondary' : 'tertiary'}
+              >
+                {ordenando ? 'Listo' : 'Ordenar menú'}
+              </Button>
+              {ordenando ? (
+                <Button onPress={reset} size="sm" variant="tertiary">
+                  Restablecer orden
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
           {/* Agrupado por sección; una sección sin items visibles para el rol
               no pinta su título (p. ej. SUPERVISOR no tiene «Reportes»). Cada
               sección siguiente abre con su divisor: el título solo no bastaba
               para distinguir dónde termina un grupo y empieza el otro. */}
-          {NAV_SECCIONES.filter((seccion) =>
-            visibleItems.some((item) => item.seccion === seccion),
-          ).map((seccion, indice) => {
-            const items = visibleItems.filter((item) => item.seccion === seccion);
-            return (
-              <div
-                className={`flex flex-col gap-1 ${indice > 0 ? 'border-t border-border pt-4' : ''}`}
-                key={seccion}
+          {secciones.map(({ seccion, items }, indice) => (
+            <div
+              className={`flex flex-col gap-1 ${indice > 0 ? 'border-t border-border pt-4' : ''}`}
+              key={seccion}
+            >
+              <span
+                className="px-3 pb-1 text-[10.5px] font-bold tracking-[0.14em] text-(--eyebrow-color) uppercase"
+                data-testid={`seccion-${seccion}`}
               >
-                <span
-                  className="px-3 pb-1 text-[10.5px] font-bold tracking-[0.14em] text-(--eyebrow-color) uppercase"
-                  data-testid={`seccion-${seccion}`}
-                >
-                  {seccion}
-                </span>
-                {items.map((item) => (
+                {seccion}
+              </span>
+              {items.map((item, posicion) =>
+                ordenando ? (
+                  <div
+                    className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium text-(--label-color)"
+                    key={item.to}
+                  >
+                    <span className="flex-1">{item.label}</span>
+                    <Button
+                      aria-label={`Subir ${item.label}`}
+                      isDisabled={posicion === 0}
+                      isIconOnly
+                      onPress={() =>
+                        setOrder(
+                          moveNavItem(
+                            secciones.map((grupo) => grupo.items),
+                            item.to,
+                            'up',
+                          ),
+                        )
+                      }
+                      size="sm"
+                      variant="tertiary"
+                    >
+                      <span aria-hidden="true">↑</span>
+                    </Button>
+                    <Button
+                      aria-label={`Bajar ${item.label}`}
+                      isDisabled={posicion === items.length - 1}
+                      isIconOnly
+                      onPress={() =>
+                        setOrder(
+                          moveNavItem(
+                            secciones.map((grupo) => grupo.items),
+                            item.to,
+                            'down',
+                          ),
+                        )
+                      }
+                      size="sm"
+                      variant="tertiary"
+                    >
+                      <span aria-hidden="true">↓</span>
+                    </Button>
+                  </div>
+                ) : (
                   <NavLink
                     className={({ isActive }) =>
                       `rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
@@ -87,10 +159,10 @@ export function Sidebar({ role }: SidebarProps) {
                   >
                     {item.label}
                   </NavLink>
-                ))}
-              </div>
-            );
-          })}
+                ),
+              )}
+            </div>
+          ))}
         </nav>
       </aside>
     </>
