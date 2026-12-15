@@ -57,19 +57,26 @@ describe('Sidebar — ordenar menú', () => {
       .getAllByRole('link')
       .map((link) => link.textContent);
 
-  it('«Ordenar menú» permite subir/bajar dentro de la sección y «Restablecer orden» vuelve al defecto', () => {
+  it('«Ordenar menú» muestra asas de arrastre por ítem y todas las secciones como zonas donde soltar', () => {
     renderSidebar(ROLES.MANTENEDOR);
     expect(linksText()).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
+    expect(within(screen.getByRole('navigation')).queryByTestId('seccion-Reportes')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Ordenar menú' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Subir Inventario' }));
-    expect((screen.getByRole('button', { name: 'Subir Inventario' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
-    expect(linksText()).toEqual(['Inventario', 'Equipos', 'Notificaciones']);
+    expect(screen.getByRole('button', { name: 'Arrastrar Equipos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Arrastrar Notificaciones' })).toBeTruthy();
+    // Reportes está vacía para este rol pero aparece como zona donde soltar.
+    expect(screen.getByTestId('seccion-Reportes')).toBeTruthy();
+    expect(screen.getByRole('grid', { name: 'Ítems de Reportes' })).toBeTruthy();
+    expect(screen.getByText('Suelta aquí')).toBeTruthy();
+  });
 
+  it('«Restablecer orden» y «Listo» vuelven al menú normal con el orden por defecto', () => {
+    renderSidebar(ROLES.MANTENEDOR);
     fireEvent.click(screen.getByRole('button', { name: 'Ordenar menú' }));
     fireEvent.click(screen.getByRole('button', { name: 'Restablecer orden' }));
     fireEvent.click(screen.getByRole('button', { name: 'Listo' }));
     expect(linksText()).toEqual(['Equipos', 'Inventario', 'Notificaciones']);
+    expect(within(screen.getByRole('navigation')).queryByTestId('seccion-Reportes')).toBeNull();
   });
 });

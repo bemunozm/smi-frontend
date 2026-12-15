@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react';
 
-import { clearNavOrder, readNavOrder, saveNavOrder } from '../lib/nav-order';
+import { clearNavOrder, readNavOrder, saveNavOrder, type SavedNavOrder } from '../lib/nav-order';
 
 export interface NavOrderState {
-  /** Orden plano guardado (rutas) o `null` = orden por defecto. */
-  order: string[] | null;
-  setOrder: (order: string[]) => void;
+  /** Orden guardado (por sección, o lista plana antigua) o `null` = por defecto. */
+  order: SavedNavOrder | null;
+  setOrder: (order: SavedNavOrder) => void;
   reset: () => void;
 }
 
@@ -14,7 +14,7 @@ export interface NavOrderState {
  * (sin backend). Sin `userId` no se persiste: solo vive mientras dura el montaje.
  */
 export function useNavOrder(userId: string | null): NavOrderState {
-  const [state, setState] = useState<{ userId: string | null; order: string[] | null }>(() => ({
+  const [state, setState] = useState<{ userId: string | null; order: SavedNavOrder | null }>(() => ({
     userId,
     order: userId ? readNavOrder(userId) : null,
   }));
@@ -23,7 +23,7 @@ export function useNavOrder(userId: string | null): NavOrderState {
   if (state.userId !== userId) setState({ userId, order: current });
 
   const setOrder = useCallback(
-    (order: string[]) => {
+    (order: SavedNavOrder) => {
       if (userId) saveNavOrder(userId, order);
       setState({ userId, order });
     },

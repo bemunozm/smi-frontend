@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Button } from '@heroui/react';
+import { DropIndicator, GridList, GridListItem, useDragAndDrop, type DropItem, type Key } from 'react-aria-components';
 
 import { useUiStore } from '../store/ui';
-import { NAV_SECCIONES, navItemsDe } from '../config/nav-items';
+import { NAV_SECCIONES, navItemsDe, type NavItem } from '../config/nav-items';
 import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useNavOrder } from '../hooks/useNavOrder';
-import { applyNavOrder, moveNavItem } from '../lib/nav-order';
+import { applyNavOrder, moveNavItem, type NavLayout } from '../lib/nav-order';
 import { usaCamioneta } from '../lib/usa-camioneta';
 import type { Role } from '../types/roles';
 
@@ -20,17 +21,19 @@ export function Sidebar({ role }: SidebarProps) {
 
   const { user } = useCurrentUser();
   const visibleItems = navItemsDe(role, usaCamioneta(user));
-  // Orden personal del menú (por usuario, en localStorage): solo reordena
-  // DENTRO de cada sección; las secciones mantienen su orden fijo.
+  // Orden personal del menú (por usuario, en localStorage): los ítems se
+  // reordenan arrastrando, también entre secciones.
   const { order, setOrder, reset } = useNavOrder(user?.id ?? null);
   const [ordenando, setOrdenando] = useState(false);
-  const secciones = NAV_SECCIONES.map((seccion) => ({
-    seccion,
-    items: applyNavOrder(
-      visibleItems.filter((item) => item.seccion === seccion),
-      order,
-    ),
-  })).filter((grupo) => grupo.items.length > 0);
+  const porSeccion = applyNavOrder(visibleItems, NAV_SECCIONES, order);
+  const layout: NavLayout = Object.fromEntries(
+    NAV_SECCIONES.map((seccion) => [seccion, (porSeccion[seccion] ?? []).map((item) => item.to)]),
+  );
+  // Fuera del modo ordenar, una sección sin ítems no pinta su título; al
+  // ordenar se muestran todas como zonas donde soltar.
+  const secciones = NAV_SECCIONES.map((seccion) => ({ seccion, items: porSeccion[seccion] ?? [] })).filter(
+    (grupo) => ordenando || grupo.items.length > 0,
+  );
 
   return (
     <>
@@ -99,51 +102,10 @@ export function Sidebar({ role }: SidebarProps) {
               >
                 {seccion}
               </span>
-              {items.map((item, posicion) =>
-                ordenando ? (
-                  <div
-                    className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium text-(--label-color)"
-                    key={item.to}
-                  >
-                    <span className="flex-1">{item.label}</span>
-                    <Button
-                      aria-label={`Subir ${item.label}`}
-                      isDisabled={posicion === 0}
-                      isIconOnly
-                      onPress={() =>
-                        setOrder(
-                          moveNavItem(
-                            secciones.map((grupo) => grupo.items),
-                            item.to,
-                            'up',
-                          ),
-                        )
-                      }
-                      size="sm"
-                      variant="tertiary"
-                    >
-                      <span aria-hidden="true">↑</span>
-                    </Button>
-                    <Button
-                      aria-label={`Bajar ${item.label}`}
-                      isDisabled={posicion === items.length - 1}
-                      isIconOnly
-                      onPress={() =>
-                        setOrder(
-                          moveNavItem(
-                            secciones.map((grupo) => grupo.items),
-                            item.to,
-                            'down',
-                          ),
-                        )
-                      }
-                      size="sm"
-                      variant="tertiary"
-                    >
-                      <span aria-hidden="true">↓</span>
-                    </Button>
-                  </div>
-                ) : (
+              {ordenando ? (
+                <OrdenarSeccion items={items} layout={layout} onChange={setOrder} seccion={seccion} />
+              ) : (
+                items.map((item) => (
                   <NavLink
                     className={({ isActive }) =>
                       `rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
@@ -159,12 +121,107 @@ export function Sidebar({ role }: SidebarProps) {
                   >
                     {item.label}
                   </NavLink>
-                ),
+                ))
               )}
             </div>
           ))}
         </nav>
       </aside>
     </>
+  );
+}
+
+const DRAG_TYPE = 'smi-nav-item';
+
+interface OrdenarSeccionProps {
+  seccion: string;
+  items: readonly NavItem[];
+  layout: NavLayout;
+  onChange: (layout: NavLayout) => void;
+}
+
+async function leerRuta(item: DropItem): Promise<string | null> {
+  if (item.kind !== 'text' || !item.types.has(DRAG_TYPE)) return null;
+  return item.getText(DRAG_TYPE);
+}
+
+/**
+ * Lista de una sección en modo «Ordenar menú»: arrastrable con mouse, táctil
+ * (asa de agarre) y teclado (Enter en el ítem, flechas y Enter para soltar), y
+ * acepta ítems de otras secciones.
+ */
+function OrdenarSeccion({ seccion, items, layout, onChange }: OrdenarSeccionProps) {
+  const labels = new Map(items.map((item) => [item.to, item.label]));
+
+  const mover = (rutas: readonly string[], antesDe: string | null) => {
+    let next = layout;
+    for (const ruta of rutas) next = moveNavItem(next, ruta, seccion, antesDe);
+    onChange(next);
+  };
+  // «after» equivale a «antes del siguiente» (o al final si es el último).
+  const anclaDe = (key: Key, position: 'before' | 'after' | 'on'): string | null => {
+    const lista = layout[seccion] ?? [];
+    const index = lista.indexOf(String(key));
+    if (index === -1) return null;
+    return position === 'after' ? (lista[index + 1] ?? null) : String(key);
+  };
+
+  const { dragAndDropHooks } = useDragAndDrop({
+    acceptedDragTypes: [DRAG_TYPE],
+    getItems: (keys) =>
+      [...keys].map((key) => ({ [DRAG_TYPE]: String(key), 'text/plain': labels.get(String(key)) ?? String(key) })),
+    getDropOperation: () => 'move',
+    onReorder: (e) => mover([...e.keys].map(String), anclaDe(e.target.key, e.target.dropPosition)),
+    onInsert: async (e) => {
+      const rutas = await Promise.all(e.items.map(leerRuta));
+      mover(
+        rutas.filter((ruta): ruta is string => ruta !== null),
+        anclaDe(e.target.key, e.target.dropPosition),
+      );
+    },
+    onRootDrop: async (e) => {
+      const rutas = await Promise.all(e.items.map(leerRuta));
+      mover(
+        rutas.filter((ruta): ruta is string => ruta !== null),
+        null,
+      );
+    },
+    renderDropIndicator: (target) => (
+      <DropIndicator className="h-0.5 rounded bg-accent data-[drop-target]:h-1" target={target} />
+    ),
+  });
+
+  return (
+    <GridList
+      aria-label={`Ítems de ${seccion}`}
+      className="flex min-h-10 flex-col gap-1 rounded-lg outline-none data-[drop-target]:bg-accent-soft"
+      dragAndDropHooks={dragAndDropHooks}
+      items={items.map((item) => ({ id: item.to, label: item.label }))}
+      renderEmptyState={() => (
+        <span className="block rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted">
+          Suelta aquí
+        </span>
+      )}
+    >
+      {(item) => (
+        <GridListItem
+          className="flex items-center gap-2 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm font-medium text-(--label-color) outline-none data-[dragging]:opacity-50 data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent"
+          id={item.id}
+          textValue={item.label}
+        >
+          <Button
+            aria-label={`Arrastrar ${item.label}`}
+            className="cursor-grab touch-none"
+            isIconOnly
+            size="sm"
+            slot="drag"
+            variant="tertiary"
+          >
+            <span aria-hidden="true">⠿</span>
+          </Button>
+          <span className="flex-1">{item.label}</span>
+        </GridListItem>
+      )}
+    </GridList>
   );
 }
