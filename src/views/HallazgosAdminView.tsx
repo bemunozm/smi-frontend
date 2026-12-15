@@ -16,14 +16,17 @@ import {
 } from '@heroui/react';
 import { Chip } from '../components/ui/Chip';
 import { SortControl } from '../components/ui/SortControl';
+import { MonthHeaderRow, MonthToggle } from '../components/ui/MonthHeader';
 import { sortableHeader } from '../components/ui/SortableHeader';
 
 import { useEquipment } from '../hooks/useEquipment';
 import { OpcionesEquipoPorClase } from '../components/flota/OpcionesEquipoPorClase';
 import { DESKTOP_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
+import { useMonthGroups } from '../hooks/useMonthGroups';
 import { usePermissions } from '../hooks/usePermissions';
 import { fechaRegistroIso, toDateTimeLocal } from '../lib/format';
 import { canDeleteHallazgo } from '../lib/permissions';
+import { isAscendingDateSort, monthKeyOfDay } from '../lib/month-groups';
 import { describeSort, type SortMeta } from '../lib/sort-description';
 import { sortRows, toTimestamp, type SortColumn, type TableSort } from '../lib/table-sort';
 import { useActualizarHallazgo, useCrearHallazgo, useEliminarHallazgo, useHallazgosList } from '../hooks/useHallazgos';
@@ -87,6 +90,16 @@ const OPCIONES_ORDEN: SortMeta[] = [
 
 /** Por defecto: el hallazgo más reciente primero. */
 const ORDEN_INICIAL: TableSort = { column: 'fecha', direction: 'descending' };
+
+/** Día local (YYYY-MM-DD) del timestamp: el mes es el que ve el usuario en la fila. */
+function diaLocal(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+const mesDe = (h: Hallazgo): string => monthKeyOfDay(diaLocal(h.fecha));
 
 function formatFecha(iso: string): string {
   const date = new Date(iso);
@@ -594,6 +607,11 @@ export function HallazgosAdminView() {
     return sortRows(filtrados, orden, COLUMNAS_ORDEN);
   }, [hallazgos, busqueda, estadoFiltro, orden]);
 
+  // Separados por mes (clicable); no hay filtro de fechas, así que rige el despliegue por defecto.
+  const { sections, toggle: toggleMes } = useMonthGroups(lista, mesDe, {
+    ascending: isAscendingDateSort(orden, 'fecha'),
+  });
+
   const porId = useMemo(() => new Map((hallazgos ?? []).map((h) => [h.id, h])), [hallazgos]);
   const cuenta = (estado: string) => (hallazgos ?? []).filter((h) => h.estado === estado).length;
 
@@ -692,7 +710,16 @@ export function HallazgosAdminView() {
             <>
             <SortControl onChange={setOrden} options={OPCIONES_ORDEN} sort={orden} />
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
-              {lista.map((h) => (
+              {sections.flatMap(({ group, isOpen }) => [
+                <li className="rounded-xl border border-separator bg-surface-secondary" key={`mes-${group.key}`}>
+                  <MonthToggle
+                    count={group.rows.length}
+                    isOpen={isOpen}
+                    label={group.label}
+                    onToggle={() => toggleMes(group.key)}
+                  />
+                </li>,
+                ...(isOpen ? group.rows : []).map((h) => (
                 <li key={h.id}>
                   <button
                     data-testid={`hallazgo-fila-${h.id}`}
@@ -732,7 +759,8 @@ export function HallazgosAdminView() {
                     </dl>
                   </button>
                 </li>
-              ))}
+              )),
+              ])}
             </ul>
             </>
           ) : null}
@@ -770,7 +798,16 @@ export function HallazgosAdminView() {
                     </Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {lista.map((h) => (
+                    {sections.flatMap(({ group, isOpen }) => [
+                      <MonthHeaderRow
+                        colSpan={7}
+                        count={group.rows.length}
+                        isOpen={isOpen}
+                        key={`mes-${group.key}`}
+                        label={group.label}
+                        onToggle={() => toggleMes(group.key)}
+                      />,
+                      ...(isOpen ? group.rows : []).map((h) => (
                       <Table.Row
                         className="cursor-pointer"
                         data-testid={`hallazgo-fila-${h.id}`}
@@ -801,7 +838,8 @@ export function HallazgosAdminView() {
                         <Table.Cell className="text-sm whitespace-nowrap">{h.registradoPor ?? 'Sin registro'}</Table.Cell>
                         <Table.Cell className="text-sm text-muted-foreground">{h.fotoUrl ? 'Sí' : '—'}</Table.Cell>
                       </Table.Row>
-                    ))}
+                    )),
+                    ])}
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>
