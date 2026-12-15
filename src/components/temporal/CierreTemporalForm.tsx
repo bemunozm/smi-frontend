@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight } from 'lucide-react';
+import { AlertTriangle, ArrowRight, FileText } from 'lucide-react';
 
 import { CierreTarjetaFila, type FilaCierreEstado } from './CierreTarjetaFila';
 import { PersonalActividad, type LineaPersonal } from './PersonalActividad';
+import { FotoRespaldoField } from '../flota/FotoRespaldoField';
 import { DateField } from '../terreno/DateField';
 import { Boton, Campo, Hint, Input, Label, Segmentado, Textarea } from '../terreno/ui';
-import { useCrearInformeTemporal } from '../../hooks/useInformesTemporales';
+import { useCrearInformeTemporal, useNumeroInformeOcupado } from '../../hooks/useInformesTemporales';
 import { DomainError } from '../../lib/api-error';
 import {
   MAX_ACTIVIDAD_INFORME,
   MAX_OBSERVACIONES_INFORME,
   armarInformeTemporal,
+  mensajeNumeroTomado,
+  numeroDeInforme,
   validarInformeTemporal,
   type InformeTemporalForm,
   type TarjetaTemporal,
@@ -19,8 +22,9 @@ import {
 import { SHIFT_CARDS_KEY } from '../../lib/query-keys';
 import { fechaDeTurno, toDateOnly, turnoDe, type Turno } from '../../lib/turno';
 import { generateUuid } from '../../lib/uuid';
+import { usePhotoCaptureFlow } from '../../lib/usePhotoCaptureFlow';
 
-type DatosInforme = Omit<InformeTemporalForm, 'cierres' | 'personal1' | 'personal2'> & {
+type DatosInforme = Omit<InformeTemporalForm, 'cierres' | 'personal1' | 'personal2' | 'fotoReport'> & {
   personal1: LineaPersonal[];
   personal2: LineaPersonal[];
 };
@@ -56,6 +60,7 @@ export function CierreTemporalForm({
   informeId,
   tarjetas,
   supervisorNombre,
+  numerosConocidos = [],
   onEnviado,
   onCambiosChange,
   onEnviandoChange,
@@ -65,6 +70,8 @@ export function CierreTemporalForm({
   informeId: string;
   tarjetas: TarjetaTemporal[];
   supervisorNombre: string;
+  /** N° de informes que ya se conocen en el equipo (sirve sin señal). */
+  numerosConocidos?: readonly number[];
   /** El informe se guardó (enviado o en la cola): quien lo abrió cierra la hoja. */
   onEnviado: () => void;
   /** Avisa si hay algo escrito: quien abrió la hoja pide confirmar antes de descartarlo. */
@@ -86,6 +93,7 @@ export function CierreTemporalForm({
   const [iniciales] = useState<DatosInforme>(() => {
     const ahora = new Date();
     return {
+      numero: '',
       fecha: toDateOnly(fechaDeTurno(ahora)),
       turno: turnoDe(ahora),
       actividad1: '',
@@ -120,18 +128,35 @@ export function CierreTemporalForm({
     });
   }
 
-  const form: InformeTemporalForm = { ...datos, cierres: filas };
-  const errores = validarInformeTemporal(form);
+  const fotoReport = usePhotoCaptureFlow(() => {}, { ocr: false });
+  // El N° se revisa contra los informes conocidos (sirve sin señal) y, con
+  // señal, contra el servidor, que ve los de todos los supervisores.
+  const numero = numeroDeInforme(datos.numero);
+  const { ocupado } = useNumeroInformeOcupado(numero);
+  const tomados = useMemo(() => {
+    const set = new Set(numerosConocidos);
+    if (ocupado === true && numero != null) set.add(numero);
+    return set;
+  }, [numerosConocidos, ocupado, numero]);
+
+  const form: InformeTemporalForm = { ...datos, fotoReport: fotoReport.file, cierres: filas };
+  const errores = validarInformeTemporal(form, { numerosTomados: tomados });
   const [intentado, setIntentado] = useState(false);
-  const visibles = intentado ? errores : {};
+  // Un N° repetido se avisa apenas se escribe (bloquea el envío); el resto, al intentar.
+  const visibles: Record<string, string> = intentado
+    ? errores
+    : numero != null && tomados.has(numero)
+      ? { numero: mensajeNumeroTomado(numero) }
+      : {};
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
   const arriba = useRef<HTMLDivElement>(null);
-  const leyendoFoto = filas.some((f) => f.leyendoFoto);
+  const leyendoFoto = filas.some((f) => f.leyendoFoto) || fotoReport.isReadingPhoto;
 
   // Se compara contra lo inicial y no con un «tocado»: la fila avisa su foto
   // (vacía) al montarse, y borrar lo escrito vuelve a dejar el formulario limpio.
   const conCambios =
     filas.some(filaConDatos) ||
+    fotoReport.file != null ||
     (Object.keys(iniciales) as (keyof DatosInforme)[]).some((campo) => {
       const valor = datos[campo];
       return Array.isArray(valor) ? valor.length > 0 : valor !== iniciales[campo];
@@ -143,10 +168,14 @@ export function CierreTemporalForm({
     setIntentado(true);
     if (Object.keys(errores).length > 0 || crear.isPending || leyendoFoto || tarjetas.length === 0) return;
     setErrorServidor(null);
-    const { informe, fotos } = armarInformeTemporal(form, { id: informeId, closeClientIdDe, ahora: new Date() });
+    const {
+      informe,
+      fotos,
+      fotoReport: fotoDelReport,
+    } = armarInformeTemporal(form, { id: informeId, closeClientIdDe, ahora: new Date() });
     try {
       // `sent` y `queued` avisan desde el hook («Informe guardado» / «Se enviará al recuperar señal»).
-      await crear.mutateAsync({ informe, fotos });
+      await crear.mutateAsync({ informe, fotos, fotoReport: fotoDelReport });
       onEnviado();
     } catch (error) {
       setErrorServidor(error instanceof Error ? error.message : 'No se pudo guardar el informe.');
@@ -176,6 +205,44 @@ export function CierreTemporalForm({
         {tarjetas.map((t, i) => (
           <CierreTarjetaFila key={t.id} tarjeta={t} fila={filas[i]!} errores={visibles} onCambio={cambiarFila} />
         ))}
+      </div>
+
+      <Campo
+        label="N° de report"
+        requerido
+        hint="El número impreso en la boleta del report en papel."
+        error={visibles.numero}
+      >
+        <Input entero value={datos.numero} maxLength={7} onChange={(e) => cambiar('numero', e.target.value)} />
+      </Campo>
+
+      <div
+        role="group"
+        aria-label="Foto del report en papel"
+        className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3"
+      >
+        <div className="flex items-center gap-2 text-[13.5px] font-semibold">
+          <FileText className="size-5 shrink-0" aria-hidden />
+          Hoja del report en papel
+        </div>
+        <FotoRespaldoField
+          file={fotoReport.file}
+          isReadingPhoto={fotoReport.isReadingPhoto}
+          captureDate={fotoReport.captureDate}
+          onSelect={(file) => void fotoReport.handleSelectPhoto(file)}
+          onClear={fotoReport.handleClearPhoto}
+          requerida
+          registroAnterior
+          guia="Encuadra la boleta completa, derecha y legible, con el N° a la vista. No es la foto del surtidor."
+          title="Foto del report en papel"
+          subtitle="Obligatoria: saca una foto a la boleta completa del report, donde se lea el número. No es la foto del surtidor ni del combustible."
+          staleQuestion="¿Es la foto de este report?"
+        />
+        {visibles.fotoReport && (
+          <span className="text-[12.5px] leading-snug font-semibold text-[var(--danger)]" role="alert">
+            {visibles.fotoReport}
+          </span>
+        )}
       </div>
 
       <DateField label="Fecha" value={datos.fecha} max={toDateOnly(new Date())} onChange={(f) => cambiar('fecha', f)} />

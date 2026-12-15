@@ -189,6 +189,18 @@ describe('useCrearInformeTemporal', () => {
     expect(await db.blobs.count()).toBe(2);
   });
 
+  it('la foto del report en papel viaja como archivo `fotoKey` junto al N°', async () => {
+    const fotoReport = new File(['r'], 'report.jpg', { type: 'image/jpeg' });
+    const { result } = renderHook(useCrearInformeTemporal, { wrapper });
+    result.current.mutate({ informe: { ...informe(), numero: 4521 }, fotoReport });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const [op] = await opsDelInforme();
+    expect(op.body).toMatchObject({ id: INFORME_ID, numero: 4521 });
+    expect(op.files?.map((f) => f.field)).toEqual(['fotoKey']);
+    expect(op.status).toBe('pending_upload');
+  });
+
   it('sin fotos ni aperturas pendientes: queda pending, sin files ni dependsOn', async () => {
     const { result } = renderHook(useCrearInformeTemporal, { wrapper });
     result.current.mutate({ informe: informe() });

@@ -1,5 +1,5 @@
 import { formatDecimalInput, parseDecimal } from './decimal';
-import { validarInformeTemporal, type PersonaForm } from './informe-temporal';
+import { mensajeNumeroTomado, numeroDeInforme, validarInformeTemporal, type PersonaForm } from './informe-temporal';
 import type { Turno } from './turno';
 import type { OutboxOp } from '../offline/db';
 import type {
@@ -50,16 +50,7 @@ export interface InformeAntiguoForm {
 export const claveErrorEquipo = (campo: 'equipo' | 'inicial' | 'final' | 'litros', filaId: string) =>
   `${campo}.${filaId}`;
 
-/** El N° escrito como entero positivo; `null` si no lo es. */
-export function numeroDeInforme(texto: string): number | null {
-  const limpio = texto.trim();
-  if (!/^\d+$/.test(limpio)) return null;
-  const n = Number(limpio);
-  return n >= 1 && n <= 1_000_000 ? n : null;
-}
-
-/** El mensaje (bloqueante) de un N° que ya tiene otro informe. */
-export const mensajeNumeroTomado = (numero: number) => `El N° ${numero} ya está registrado en otro informe.`;
+export { mensajeNumeroTomado, numeroDeInforme };
 
 export interface OpcionesValidacion {
   /** N° que ya tienen otros informes (los conocidos en el equipo). */
@@ -75,7 +66,7 @@ export interface OpcionesValidacion {
 /** Errores del formulario por campo; `{}` si se puede enviar. */
 export function validarInformeAntiguo(form: InformeAntiguoForm, opciones: OpcionesValidacion): Record<string, string> {
   // Actividades, personal y supervisores: las mismas reglas del informe normal.
-  const errores = validarInformeTemporal({ ...form, cierres: [] });
+  const errores = validarInformeTemporal({ ...form, cierres: [], fotoReport: null }, { exigirReport: false });
 
   const numero = numeroDeInforme(form.numero);
   if (form.numero.trim() === '') errores.numero = 'Escribe el N° del informe en papel.';

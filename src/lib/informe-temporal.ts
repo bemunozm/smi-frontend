@@ -73,6 +73,10 @@ export interface PersonaForm {
 }
 
 export interface InformeTemporalForm {
+  /** El N° impreso en la boleta del report en papel, tal como se escribe. */
+  numero: string;
+  /** Foto de la boleta del report en papel (obligatoria en el cierre). */
+  fotoReport: File | null;
   /** `YYYY-MM-DD`. */
   fecha: string;
   turno: Turno;
@@ -91,9 +95,38 @@ export const claveError = (campo: 'final' | 'litros' | 'foto' | 'adBlue', cardId
 
 const conNombre = (personas: PersonaForm[]) => personas.filter((p) => p.nombre.trim() !== '');
 
+/** El N° escrito como entero positivo; `null` si no lo es. */
+export function numeroDeInforme(texto: string): number | null {
+  const limpio = texto.trim();
+  if (!/^\d+$/.test(limpio)) return null;
+  const n = Number(limpio);
+  return n >= 1 && n <= 1_000_000 ? n : null;
+}
+
+/** El mensaje (bloqueante) de un N° que ya tiene otro informe. */
+export const mensajeNumeroTomado = (numero: number) => `El N° ${numero} ya está registrado en otro informe.`;
+
+export interface OpcionesValidacionInforme {
+  /** N° que ya tienen otros informes (los conocidos en el equipo y el servidor). */
+  numerosTomados?: ReadonlySet<number>;
+  /** Exige N° y foto del report en papel (el cierre normal). `false`: los valida quien llama. */
+  exigirReport?: boolean;
+}
+
 /** Errores del formulario por campo; `{}` si se puede enviar. */
-export function validarInformeTemporal(form: InformeTemporalForm): Record<string, string> {
+export function validarInformeTemporal(
+  form: InformeTemporalForm,
+  { numerosTomados, exigirReport = true }: OpcionesValidacionInforme = {},
+): Record<string, string> {
   const errores: Record<string, string> = {};
+
+  if (exigirReport) {
+    const numero = numeroDeInforme(form.numero);
+    if (form.numero.trim() === '') errores.numero = 'Escribe el N° del report en papel.';
+    else if (numero == null) errores.numero = 'El N° es un número entero mayor que 0.';
+    else if (numerosTomados?.has(numero)) errores.numero = mensajeNumeroTomado(numero);
+    if (!form.fotoReport) errores.fotoReport = 'Falta la foto del report en papel.';
+  }
 
   if (form.fecha.trim() === '') errores.fecha = 'Elige la fecha.';
   if (form.actividad1.trim() === '') errores.actividad1 = 'Escribe la actividad realizada.';
@@ -152,7 +185,7 @@ const opcional = (texto: string) => texto.trim() || undefined;
 export function armarInformeTemporal(
   form: InformeTemporalForm,
   { id, closeClientIdDe, ahora }: IdsInforme,
-): { informe: CreateInformeTemporalInput; fotos: Record<string, File> } {
+): { informe: CreateInformeTemporalInput; fotos: Record<string, File>; fotoReport: File | null } {
   const personal: PersonalInforme[] = [
     ...conNombre(form.personal1).map((p) => ({
       actividad: 1 as const,
@@ -185,6 +218,7 @@ export function armarInformeTemporal(
 
   const informe: CreateInformeTemporalInput = {
     id,
+    ...(numeroDeInforme(form.numero) != null ? { numero: numeroDeInforme(form.numero)! } : {}),
     fecha: form.fecha,
     turno: form.turno,
     actividad1: form.actividad1.trim(),
@@ -199,7 +233,7 @@ export function armarInformeTemporal(
   const supervisor2 = opcional(form.supervisor2);
   if (supervisor2) informe.supervisorResponsable2 = supervisor2;
 
-  return { informe, fotos };
+  return { informe, fotos, fotoReport: form.fotoReport };
 }
 
 /**

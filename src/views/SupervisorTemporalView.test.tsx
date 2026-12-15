@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { SupervisorTemporalView } from './SupervisorTemporalView';
 import { DomainError } from '../lib/api-error';
 import type { OutboxOp } from '../offline/db';
+import { llenarReportEnPapel } from '../test/foto-report';
+import { mockObjectUrls } from '../test/object-url';
 import type { ShiftCardResponse } from '../types/shift';
 
 // La cola es EN VIVO (como `useOutboxOps` sobre Dexie): un cambio re-renderiza la vista.
@@ -132,7 +134,13 @@ function renderView() {
 
 const botonCerrar = () => screen.getByRole('button', { name: /Cerrar y generar informe/ });
 
+let restaurarUrls = () => {};
+beforeEach(() => {
+  restaurarUrls = mockObjectUrls();
+});
+
 afterEach(() => {
+  restaurarUrls();
   cleanup();
   vi.clearAllMocks();
   listMineMock.mockReset();
@@ -167,6 +175,7 @@ async function abrirYLlenar() {
   const fila = await screen.findByRole('group', { name: /CA-003/ });
   fireEvent.change(within(fila).getByLabelText(/Horómetro final/), { target: { value: '1210' } });
   fireEvent.change(screen.getByLabelText(/Actividad realizada 1/), { target: { value: 'Limpieza de cancha' } });
+  await llenarReportEnPapel();
   fireEvent.click(screen.getByRole('button', { name: /Enviar informe/ }));
 }
 
