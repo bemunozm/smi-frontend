@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, FileText } from 'lucide-react';
+import { AlertTriangle, ArrowRight } from 'lucide-react';
 
 import { CierreTarjetaFila, type FilaCierreEstado } from './CierreTarjetaFila';
 import { PersonalActividad, type LineaPersonal } from './PersonalActividad';
-import { FotoRespaldoField } from '../flota/FotoRespaldoField';
+import { FotoReportPapelField } from './FotoReportPapelField';
 import { DateField } from '../terreno/DateField';
 import { Boton, Campo, Hint, Input, Label, Segmentado, Textarea } from '../terreno/ui';
 import { useCrearInformeTemporal, useNumeroInformeOcupado } from '../../hooks/useInformesTemporales';
@@ -216,34 +216,7 @@ export function CierreTemporalForm({
         <Input entero value={datos.numero} maxLength={7} onChange={(e) => cambiar('numero', e.target.value)} />
       </Campo>
 
-      <div
-        role="group"
-        aria-label="Foto del report en papel"
-        className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3"
-      >
-        <div className="flex items-center gap-2 text-[13.5px] font-semibold">
-          <FileText className="size-5 shrink-0" aria-hidden />
-          Hoja del report en papel
-        </div>
-        <FotoRespaldoField
-          file={fotoReport.file}
-          isReadingPhoto={fotoReport.isReadingPhoto}
-          captureDate={fotoReport.captureDate}
-          onSelect={(file) => void fotoReport.handleSelectPhoto(file)}
-          onClear={fotoReport.handleClearPhoto}
-          requerida
-          registroAnterior
-          guia="Encuadra la boleta completa, derecha y legible, con el N° a la vista. No es la foto del surtidor."
-          title="Foto del report en papel"
-          subtitle="Obligatoria: saca una foto a la boleta completa del report, donde se lea el número. No es la foto del surtidor ni del combustible."
-          staleQuestion="¿Es la foto de este report?"
-        />
-        {visibles.fotoReport && (
-          <span className="text-[12.5px] leading-snug font-semibold text-[var(--danger)]" role="alert">
-            {visibles.fotoReport}
-          </span>
-        )}
-      </div>
+      <FotoReportPapelField foto={fotoReport} error={visibles.fotoReport} />
 
       <DateField label="Fecha" value={datos.fecha} max={toDateOnly(new Date())} onChange={(f) => cambiar('fecha', f)} />
       <div className="flex flex-col gap-1.5">

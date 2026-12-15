@@ -452,7 +452,7 @@ describe('SupervisorTemporalView', () => {
     }
 
     async function llenar(hoja: HTMLElement, numero: string) {
-      fireEvent.change(within(hoja).getByLabelText(/N° del informe/), { target: { value: numero } });
+      fireEvent.change(within(hoja).getByLabelText(/N° de report/), { target: { value: numero } });
       fireEvent.click(within(hoja).getByRole('button', { name: 'Abrir Equipo 1' }));
       fireEvent.click(await screen.findByRole('option', { name: /CA-003/ }));
       fireEvent.change(within(hoja).getByLabelText('Lectura inicial del equipo 1'), { target: { value: '484,92' } });
@@ -466,6 +466,7 @@ describe('SupervisorTemporalView', () => {
       // Responsable 1 parte en el supervisor de la sesión.
       expect((within(hoja).getByLabelText(/Supervisor responsable 1/) as HTMLInputElement).value).toBe('Pedro Soto');
       await llenar(hoja, '12');
+      await llenarReportEnPapel('12', hoja, /Subir informe/);
       fireEvent.click(within(hoja).getByRole('button', { name: /Subir informe/ }));
 
       await waitFor(() => expect(antiguoMock).toHaveBeenCalledTimes(1));
@@ -481,10 +482,20 @@ describe('SupervisorTemporalView', () => {
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Informe de actividad en papel' })).toBeNull());
     });
 
+    it('sin la foto del report en papel no se envía y avisa', async () => {
+      const hoja = await abrirAntiguo();
+      await llenar(hoja, '12');
+      fireEvent.click(within(hoja).getByRole('button', { name: /Subir informe/ }));
+      expect(within(hoja).getByText('Falta la foto del report en papel.')).toBeTruthy();
+      expect(within(hoja).getByText(/Obligatoria: saca una foto a la boleta completa/)).toBeTruthy();
+      expect(antiguoMock).not.toHaveBeenCalled();
+    });
+
     it('un N° que ya tiene otro informe se marca en rojo y no se envía', async () => {
       misInformesMock.mockReturnValue({ data: [{ id: 'x', numero: 12 }], isPending: false, isError: false, error: null } as never);
       const hoja = await abrirAntiguo();
       await llenar(hoja, '12');
+      await llenarReportEnPapel('12', hoja, /Subir informe/);
       expect(within(hoja).getByText('El N° 12 ya está registrado en otro informe.')).toBeTruthy();
       fireEvent.click(within(hoja).getByRole('button', { name: /Subir informe/ }));
       expect(antiguoMock).not.toHaveBeenCalled();
@@ -492,7 +503,7 @@ describe('SupervisorTemporalView', () => {
 
     it('con algo escrito, la X pregunta antes de descartarlo', async () => {
       const hoja = await abrirAntiguo();
-      fireEvent.change(within(hoja).getByLabelText(/N° del informe/), { target: { value: '5' } });
+      fireEvent.change(within(hoja).getByLabelText(/N° de report/), { target: { value: '5' } });
       fireEvent.click(within(hoja).getByRole('button', { name: 'Cerrar' }));
       const confirmar = await screen.findByRole('alertdialog');
       fireEvent.click(within(confirmar).getByRole('button', { name: 'Descartar' }));

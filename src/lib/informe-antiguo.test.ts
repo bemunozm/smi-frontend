@@ -28,15 +28,21 @@ const form = (over: Partial<InformeAntiguoForm> = {}): InformeAntiguoForm => ({
   ...over,
 });
 
-const opciones = { numerosTomados: new Set<number>(), exigirSupervisor: false, hoy: '2026-11-26' };
+const opciones = { numerosTomados: new Set<number>(), exigirSupervisor: false, hoy: '2026-11-26', tieneFoto: true };
 
 describe('validarInformeAntiguo', () => {
   it('un informe completo no tiene errores', () => {
     expect(validarInformeAntiguo(form(), opciones)).toEqual({});
   });
 
+  it('exige la foto del report en papel', () => {
+    expect(validarInformeAntiguo(form(), { ...opciones, tieneFoto: false }).fotoReport).toBe(
+      'Falta la foto del report en papel.',
+    );
+  });
+
   it('el N° es obligatorio, entero positivo y libre', () => {
-    expect(validarInformeAntiguo(form({ numero: '' }), opciones).numero).toBe('Escribe el N° del informe en papel.');
+    expect(validarInformeAntiguo(form({ numero: '' }), opciones).numero).toBe('Escribe el N° del report en papel.');
     expect(validarInformeAntiguo(form({ numero: '1,5' }), opciones).numero).toMatch(/entero mayor que 0/);
     expect(validarInformeAntiguo(form({ numero: '0' }), opciones).numero).toMatch(/entero mayor que 0/);
     expect(validarInformeAntiguo(form(), { ...opciones, numerosTomados: new Set([12]) }).numero).toBe(
