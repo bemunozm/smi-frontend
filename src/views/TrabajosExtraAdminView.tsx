@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertDialog,
@@ -345,6 +345,47 @@ function DetalleTrabajoModal({
 
 const SELECT_FILTRO = 'rounded-lg border border-border bg-surface px-3 py-1.5 text-sm text-foreground';
 
+/** Texto del error de un campo (solo después de intentar registrar). El
+ * `data-invalido` es el ancla del scroll al primer campo con error. */
+function ErrorCampo({ texto }: { texto?: string | null }) {
+  if (!texto) return null;
+  return (
+    <p className="m-0 text-xs font-semibold text-danger" data-invalido>
+      {texto}
+    </p>
+  );
+}
+
+/** Nombre corto del campo para el resumen «Falta completar: …». */
+function etiquetaCampo(clave: string, mensaje: string): string {
+  const fijas: Record<string, string> = {
+    equipoId: 'equipo',
+    operatorId: 'operador',
+    faena: 'faena',
+    horometroInicial: 'horómetro inicial',
+    horometroFinal: 'horómetro final',
+    reportNumero: 'N° de report',
+    otraActividad: 'cuál fue la otra actividad',
+    detalle: 'al menos una actividad',
+    fecha: 'fecha del report',
+    foto: 'foto del report',
+  };
+  if (fijas[clave]) return fijas[clave];
+  const fila = /^detalle\.(\d+)\.(\w+)$/.exec(clave);
+  if (fila) {
+    const n = Number(fila[1]) + 1;
+    const campo: Record<string, string> = {
+      actividad: 'actividad',
+      lugar: 'tipo de la actividad',
+      plantas: 'plantas de la actividad',
+      horas: 'HM de la actividad',
+      descripcion: 'descripción de la actividad',
+    };
+    return `${campo[fila[2]] ?? 'actividad'} ${n}`;
+  }
+  return mensaje;
+}
+
 /**
  * Alta directa desde el panel, o corrección de uno ya registrado (`trabajo`):
  * el mismo formulario que Terreno (operador del catálogo, horómetros,
@@ -374,6 +415,9 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
   // El desglose, una fila por actividad. En la edición de un trabajo LEGACY
   // (anterior al desglose) la tabla parte vacía y, si se deja así, el diff no
   // la toca; agregar filas reemplaza el desglose completo.
+  const [intentado, setIntentado] = useState(false);
+  const [intentos, setIntentos] = useState(0);
+  const cuerpoRef = useRef<HTMLDivElement>(null);
   const [filas, setFilas] = useState<FilaDetalleAdmin[]>(() =>
     trabajo
       ? (trabajo.detalleActividades ?? []).map((f) => ({
@@ -474,7 +518,36 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
     Math.abs(sumaDetalle - totalHorometros) > 0.01 &&
     Math.abs(sumaDetalle - horasCobrables(totalHorometros)) > 0.01;
 
+  const pendiente = trabajo ? isGuardando : crear.isPending;
+  // Errores por campo (clave = path del schema). Solo se MUESTRAN tras intentar
+  // registrar (`errorDe`): no se molesta mientras se llena. El botón nunca se
+  // deshabilita por validación — al pulsar se explica qué falta.
+  const errores: Record<string, string> = {};
+  if (!parsed.success) {
+    for (const issue of parsed.error.issues) {
+      const clave = issue.path.join('.');
+      if (!(clave in errores)) errores[clave] = issue.message;
+    }
+  }
+  if (errorFolio) errores.reportNumero = errorFolio;
+  if (!fechaValida) errores.fecha = 'La fecha y hora no son válidas.';
+  if (!trabajo && foto == null) errores.foto = 'Sube la foto del report en papel.';
+  const claves = Object.keys(errores);
+  const errorDe = (clave: string): string | undefined => (intentado ? errores[clave] : undefined);
+  const resumen = claves.map((c) => etiquetaCampo(c, errores[c] ?? c));
+
+  useEffect(() => {
+    if (intentos === 0) return;
+    cuerpoRef.current?.querySelector('[data-invalido]')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [intentos]);
+
   const registrar = () => {
+    if (pendiente) return;
+    if (claves.length > 0) {
+      setIntentado(true);
+      setIntentos((n) => n + 1);
+      return;
+    }
     if (!parsed.success || folioRepetido) return;
     if (nulo && trabajo) {
       // La fecha viaja solo si se cambió.
@@ -504,7 +577,6 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
     if (!fechaIso || !foto) return;
     crear.mutate({ values: { ...(parsed.data as TrabajoExtraForm), fecha: fechaIso }, foto }, { onSuccess: onClose });
   };
-  const pendiente = trabajo ? isGuardando : crear.isPending;
 
   return (
     <Modal.Backdrop
@@ -525,7 +597,7 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
             </Modal.Heading>
           </Modal.Header>
           <Modal.Body>
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-4" ref={cuerpoRef}>
               {trabajo ? null : (
                 <Switch
                   isSelected={nulo}
@@ -558,7 +630,8 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                 </div>
               ) : null}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <Select fullWidth placeholder="Elegir equipo" value={equipoId} onChange={(value) => value && setEquipoId(String(value))}>
+                <div className="flex flex-col gap-1">
+                <Select fullWidth isInvalid={errorDe('equipoId') != null} placeholder="Elegir equipo" value={equipoId} onChange={(value) => value && setEquipoId(String(value))}>
                   <Label>{nulo ? 'Equipo (opcional)' : 'Equipo'}</Label>
                   <Select.Trigger>
                     <Select.Value />
@@ -575,8 +648,11 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                     </ListBox>
                   </Select.Popover>
                 </Select>
+                <ErrorCampo texto={errorDe('equipoId')} />
+                </div>
 
-                <Select fullWidth placeholder="Elegir operador" value={operatorId} onChange={(value) => value && setOperatorId(String(value))}>
+                <div className="flex flex-col gap-1">
+                <Select fullWidth isInvalid={errorDe('operatorId') != null} placeholder="Elegir operador" value={operatorId} onChange={(value) => value && setOperatorId(String(value))}>
                   <Label>{nulo ? 'Operador (opcional)' : 'Operador'}</Label>
                   <Select.Trigger>
                     <Select.Value />
@@ -595,6 +671,8 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                     </ListBox>
                   </Select.Popover>
                 </Select>
+                <ErrorCampo texto={errorDe('operatorId')} />
+                </div>
 
                 <Select fullWidth value={turno} onChange={(value) => value && setTurno(String(value))}>
                   <Label>Turno</Label>
@@ -618,27 +696,39 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
               {/* «Subir reportes antiguos»: la fecha parte en ahora y se cambia
                   para cargar uno pasado (solo no puede ser futura). */}
               {conFecha ? (
-                <TextField fullWidth isInvalid={fechaIso === null} name="fecha" onChange={setFecha} value={fecha}>
-                  <Label>{nulo ? 'Fecha y hora del report' : 'Fecha y hora del trabajo'}</Label>
-                  <Input max={toDateTimeLocal(new Date())} type="datetime-local" />
-                </TextField>
+                <div className="flex flex-col gap-1">
+                  <TextField fullWidth isInvalid={fechaIso === null} name="fecha" onChange={setFecha} value={fecha}>
+                    <Label>{nulo ? 'Fecha y hora del report' : 'Fecha y hora del trabajo'}</Label>
+                    <Input max={toDateTimeLocal(new Date())} type="datetime-local" />
+                  </TextField>
+                  <ErrorCampo texto={errorDe('fecha')} />
+                </div>
               ) : null}
 
               <div className={`grid grid-cols-1 gap-4 ${nulo ? '' : 'sm:grid-cols-3'}`}>
-                <TextField fullWidth name="faena" onChange={setFaena} value={faena}>
-                  <Label>Faena</Label>
-                  <Input placeholder="Dónde se hizo el trabajo" />
-                </TextField>
+                <div className="flex flex-col gap-1">
+                  <TextField fullWidth isInvalid={errorDe('faena') != null} name="faena" onChange={setFaena} value={faena}>
+                    <Label>Faena</Label>
+                    <Input placeholder="Dónde se hizo el trabajo" />
+                  </TextField>
+                  <ErrorCampo texto={errorDe('faena')} />
+                </div>
                 {nulo ? null : (
                   <>
-                    <TextField fullWidth name="horometroInicial" onChange={setHorometroInicial} value={horometroInicial}>
-                      <Label>Horómetro inicial</Label>
-                      <Input inputMode="decimal" placeholder="0" />
-                    </TextField>
-                    <TextField fullWidth name="horometroFinal" onChange={setHorometroFinal} value={horometroFinal}>
-                      <Label>Horómetro final</Label>
-                      <Input inputMode="decimal" placeholder="0" />
-                    </TextField>
+                    <div className="flex flex-col gap-1">
+                      <TextField fullWidth isInvalid={errorDe('horometroInicial') != null} name="horometroInicial" onChange={setHorometroInicial} value={horometroInicial}>
+                        <Label>Horómetro inicial</Label>
+                        <Input inputMode="decimal" placeholder="0" />
+                      </TextField>
+                      <ErrorCampo texto={errorDe('horometroInicial')} />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <TextField fullWidth isInvalid={errorDe('horometroFinal') != null} name="horometroFinal" onChange={setHorometroFinal} value={horometroFinal}>
+                        <Label>Horómetro final</Label>
+                        <Input inputMode="decimal" placeholder="0" />
+                      </TextField>
+                      <ErrorCampo texto={errorDe('horometroFinal')} />
+                    </div>
                   </>
                 )}
               </div>
@@ -646,7 +736,7 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
               <div className="flex flex-col gap-1">
                 <TextField
                   fullWidth
-                  isInvalid={errorFolio != null}
+                  isInvalid={errorFolio != null || errorDe('reportNumero') != null}
                   name="reportNumero"
                   onChange={setReportNumero}
                   value={reportNumero}
@@ -655,9 +745,11 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                   <Input inputMode="numeric" placeholder={pista.siguiente ? `Ej: ${pista.siguiente}` : 'Ej: 4509'} />
                 </TextField>
                 {errorFolio ? (
-                  <p className="m-0 text-xs font-semibold text-danger" role="alert">
+                  <p className="m-0 text-xs font-semibold text-danger" data-invalido role="alert">
                     {errorFolio}
                   </p>
+                ) : errorDe('reportNumero') ? (
+                  <ErrorCampo texto={errorDe('reportNumero')} />
                 ) : (
                   <p className="m-0 text-xs text-muted-foreground">
                     El número impreso en la boleta del report en papel.{textoPista ? ` ${textoPista}` : ''}
@@ -688,11 +780,14 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                         desglose nuevo lo reemplaza.
                       </p>
                     ) : null}
+                    <ErrorCampo texto={errorDe('detalle')} />
                     {filas.map((fila, i) => (
                       <div className="flex flex-col gap-3 rounded-xl border border-separator p-3" key={i}>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_96px]">
+                          <div className="flex flex-col gap-1">
                           <Select
                             fullWidth
+                            isInvalid={errorDe(`detalle.${i}.actividad`) != null}
                             placeholder="Actividad"
                             value={fila.actividad}
                             onChange={(value) => {
@@ -721,6 +816,8 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                               </ListBox>
                             </Select.Popover>
                           </Select>
+                          <ErrorCampo texto={errorDe(`detalle.${i}.actividad`)} />
+                          </div>
 
                           {fila.actividad === ACTIVIDAD_DE_PLANTA ? (
                             // La limpieza de silos es siempre de tipo Planta: no se elige.
@@ -729,8 +826,10 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                               <Input />
                             </TextField>
                           ) : (
+                            <div className="flex flex-col gap-1">
                             <Select
                               fullWidth
+                              isInvalid={errorDe(`detalle.${i}.lugar`) != null}
                               placeholder="Tipo"
                               value={fila.lugar}
                               onChange={(value) => value && cambiarFila(i, { lugar: String(value), plantas: [] })}
@@ -751,17 +850,23 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                                 </ListBox>
                               </Select.Popover>
                             </Select>
+                            <ErrorCampo texto={errorDe(`detalle.${i}.lugar`)} />
+                            </div>
                           )}
 
-                          <TextField
-                            fullWidth
-                            name={`detalle-horas-${i}`}
-                            onChange={(valor) => cambiarFila(i, { horas: valor })}
-                            value={fila.horas}
-                          >
-                            <Label>HM</Label>
-                            <Input inputMode="decimal" placeholder="0" />
-                          </TextField>
+                          <div className="flex flex-col gap-1">
+                            <TextField
+                              fullWidth
+                              isInvalid={errorDe(`detalle.${i}.horas`) != null}
+                              name={`detalle-horas-${i}`}
+                              onChange={(valor) => cambiarFila(i, { horas: valor })}
+                              value={fila.horas}
+                            >
+                              <Label>HM</Label>
+                              <Input inputMode="decimal" placeholder="0" />
+                            </TextField>
+                            <ErrorCampo texto={errorDe(`detalle.${i}.horas`)} />
+                          </div>
                         </div>
 
                         {fila.lugar === 'PLANTA' ? (
@@ -786,20 +891,22 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                               ))}
                             </ToggleButtonGroup>
                             {fila.plantas.length === 0 ? (
-                              <p className="m-0 text-xs text-danger-soft-foreground">Elige al menos una planta.</p>
+                              <p className="m-0 text-xs text-danger-soft-foreground" data-invalido>Elige al menos una planta.</p>
                             ) : (
                               <p className="m-0 text-xs text-muted-foreground">{AYUDA_PLANTAS_SILOS}</p>
                             )}
                           </div>
                         ) : null}
 
+                        <div className="flex flex-col gap-1">
                         <TextField
                           fullWidth
+                          isInvalid={errorDe(`detalle.${i}.descripcion`) != null}
                           name={`detalle-descripcion-${i}`}
                           onChange={(valor) => cambiarFila(i, { descripcion: valor })}
                           value={fila.descripcion}
                         >
-                          <Label>Descripción de la actividad</Label>
+                          <Label>{trabajo ? 'Descripción de la actividad' : 'Descripción de la actividad (obligatoria)'}</Label>
                           <TextArea
                             maxLength={DESCRIPCION_ACTIVIDAD_MAX}
                             placeholder={
@@ -810,6 +917,8 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                             rows={2}
                           />
                         </TextField>
+                        <ErrorCampo texto={errorDe(`detalle.${i}.descripcion`)} />
+                        </div>
 
                         {filas.length > 1 || trabajo ? (
                           <div className="flex justify-end">
@@ -833,10 +942,13 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                       </p>
                     ) : null}
                     {filas.some((f) => f.actividad === 'OTRO') ? (
-                      <TextField fullWidth name="otraActividad" onChange={setOtraActividad} value={otraActividad}>
-                        <Label>Cuál fue la otra actividad</Label>
-                        <Input placeholder="Describí la actividad" />
-                      </TextField>
+                      <div className="flex flex-col gap-1">
+                        <TextField fullWidth isInvalid={errorDe('otraActividad') != null} name="otraActividad" onChange={setOtraActividad} value={otraActividad}>
+                          <Label>Cuál fue la otra actividad</Label>
+                          <Input placeholder="Describí la actividad" />
+                        </TextField>
+                        <ErrorCampo texto={errorDe('otraActividad')} />
+                      </div>
                     ) : null}
                   </div>
 
@@ -871,7 +983,9 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
                     onChange={(event) => setFoto(event.target.files?.[0] ?? null)}
                     type="file"
                   />
-                  {foto ? (
+                  {errorDe('foto') ? (
+                    <ErrorCampo texto={errorDe('foto')} />
+                  ) : foto ? (
                     <span className="text-xs text-muted-foreground">{foto.name}</span>
                   ) : (
                     <span className="text-xs text-muted-foreground">
@@ -882,12 +996,16 @@ function TrabajoExtraModal({ trabajo, onClose }: { trabajo?: TrabajoExtraordinar
               )}
             </div>
           </Modal.Body>
-          <Modal.Footer>
+          <Modal.Footer className="flex-wrap">
+            {intentado && resumen.length > 0 ? (
+              <p className="m-0 w-full basis-full text-sm font-semibold text-danger" role="alert">
+                Falta completar: {resumen.join(', ')}.
+              </p>
+            ) : null}
             <Button onPress={onClose} variant="tertiary">
               Cancelar
             </Button>
             <Button
-              isDisabled={!parsed.success || folioRepetido || !fechaValida || (!trabajo && foto == null)}
               isPending={pendiente}
               onPress={registrar}
             >
