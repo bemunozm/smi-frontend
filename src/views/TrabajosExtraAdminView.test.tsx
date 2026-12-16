@@ -248,6 +248,7 @@ describe('TrabajosExtraAdminView', () => {
     expect(within(dialog).getByText(/El N° 4508 ya está registrado en otro Report/)).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar trabajo' }));
     expect(crearMock).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(/El N° 4508 ya está registrado en otro Report/)).toBeTruthy();
   });
 
   it('«Nuevo report» registra con operador del catálogo, horómetros, actividades, report y foto', async () => {
@@ -268,7 +269,7 @@ describe('TrabajosExtraAdminView', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Tipo/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Transporte' }));
     fireEvent.change(within(dialog).getByLabelText('HM'), { target: { value: '12' } });
-    fireEvent.change(within(dialog).getByLabelText('Descripción de la actividad'), { target: { value: 'Romana 2' } });
+    fireEvent.change(within(dialog).getByLabelText('Descripción de la actividad (obligatoria)'), { target: { value: 'Romana 2' } });
     fireEvent.change(within(dialog).getByLabelText(/^Descripción general y.u observaciones/), { target: { value: 'Carga de material' } });
     fireEvent.change(within(dialog).getByLabelText('Fecha y hora del trabajo'), {
       target: { value: '2026-10-05T21:15' },
@@ -325,7 +326,50 @@ describe('TrabajosExtraAdminView', () => {
     // releyendo el Excel generado.
   });
 
-  it('sin foto del report, «Registrar trabajo» queda deshabilitado', async () => {
+  it('con el formulario incompleto el botón sigue habilitado y, al pulsar, explica qué falta sin enviar', async () => {
+    render(<TrabajosExtraAdminView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo report' }));
+    const dialog = screen.getByRole('dialog');
+    const boton = () => within(dialog).getByRole('button', { name: 'Registrar trabajo' });
+    expect(boton().hasAttribute('disabled')).toBe(false);
+    expect(boton().getAttribute('aria-disabled')).not.toBe('true');
+    // Antes de intentar no se marca nada en rojo.
+    expect(within(dialog).queryByText(/Falta completar/)).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Equipo/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'EX-001' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Operador/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Juan Rojas' }));
+    fireEvent.change(within(dialog).getByLabelText('Faena'), { target: { value: 'Rajo Norte' } });
+    fireEvent.change(within(dialog).getByLabelText('Horómetro inicial'), { target: { value: '1200' } });
+    fireEvent.change(within(dialog).getByLabelText('Horómetro final'), { target: { value: '1212' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Actividad/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Regulación y carga' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Tipo/ }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Transporte' }));
+    fireEvent.change(within(dialog).getByLabelText('HM'), { target: { value: '12' } });
+    fireEvent.change(within(dialog).getByLabelText('N° de report'), { target: { value: '4509' } });
+    // Falta la descripción de la actividad y la foto.
+
+    fireEvent.click(boton());
+    expect(crearMock).not.toHaveBeenCalled();
+    const resumen = within(dialog).getByText(/Falta completar:/);
+    expect(resumen.getAttribute('role')).toBe('alert');
+    expect(resumen.textContent).toContain('descripción de la actividad 1');
+    expect(resumen.textContent).toContain('foto del report');
+    expect(within(dialog).getByText('Describe qué se hizo en esta actividad')).toBeTruthy();
+    expect(within(dialog).getByText('Sube la foto del report en papel.')).toBeTruthy();
+
+    // Completando todo, registra.
+    fireEvent.change(within(dialog).getByLabelText('Descripción de la actividad (obligatoria)'), { target: { value: 'Romana 2' } });
+    const foto = new File(['report'], 'report.jpg', { type: 'image/jpeg' });
+    fireEvent.change(within(dialog).getByLabelText('Foto del report'), { target: { files: [foto] } });
+    expect(within(dialog).queryByText(/Falta completar/)).toBeNull();
+    fireEvent.click(boton());
+    expect(crearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin foto del report, «Registrar trabajo» no envía', async () => {
     render(<TrabajosExtraAdminView />);
     fireEvent.click(screen.getByRole('button', { name: 'Nuevo report' }));
 
@@ -342,7 +386,7 @@ describe('TrabajosExtraAdminView', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Tipo/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'Transporte' }));
     fireEvent.change(within(dialog).getByLabelText('HM'), { target: { value: '12' } });
-    fireEvent.change(within(dialog).getByLabelText('Descripción de la actividad'), { target: { value: 'Romana 2' } });
+    fireEvent.change(within(dialog).getByLabelText('Descripción de la actividad (obligatoria)'), { target: { value: 'Romana 2' } });
     fireEvent.change(within(dialog).getByLabelText(/^Descripción general y.u observaciones/), { target: { value: 'Carga de material' } });
     fireEvent.change(within(dialog).getByLabelText('N° de report'), { target: { value: '4509' } });
 
@@ -470,8 +514,10 @@ describe('TrabajosExtraAdminView — report nulo', () => {
     expect(dialog.queryByLabelText('Horómetro inicial')).toBeNull();
     expect(dialog.queryByText('Actividades (qué · tipo · HM)')).toBeNull();
     const registrar = () => dialog.getByRole('button', { name: 'Registrar report nulo' });
-    // Sin N° ni foto, deshabilitado.
-    expect(registrar().hasAttribute('disabled') || registrar().getAttribute('aria-disabled') === 'true').toBe(true);
+    // Sin N° ni foto no envía: explica qué falta.
+    fireEvent.click(registrar());
+    expect(crearMock).not.toHaveBeenCalled();
+    expect(dialog.getByText(/Falta completar:/).textContent).toContain('foto del report');
 
     fireEvent.change(dialog.getByLabelText('Fecha y hora del report'), { target: { value: '2026-10-05T21:15' } });
     fireEvent.change(dialog.getByLabelText('N° de report'), { target: { value: '4614' } });
